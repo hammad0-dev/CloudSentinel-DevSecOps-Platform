@@ -1,11 +1,12 @@
 "use strict";
 
 const axios = require("axios");
+const { sonarProjectKey } = require("./config");
 const { sonarBaseUrl, sonarAuthAxiosConfig } = require("./config");
 
 async function fetchSonarMetrics(projectId) {
   const sonarHost = sonarBaseUrl();
-  const projectKey = `cloudsentinel_${projectId}`;
+  const projectKey = sonarProjectKey(projectId);
   const metricKeys = [
     "bugs",
     "vulnerabilities",

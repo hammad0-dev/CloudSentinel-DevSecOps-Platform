@@ -1,3 +1,5 @@
+import { executionResultsApi } from "../utils/executionScan";
+import { useSearchParams } from "react-router-dom";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -5,12 +7,17 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Download } from "lucide-react";
 import PageHeader from "../components/PageHeader";
 import SeverityBadge from "../components/SeverityBadge";
-import api from "../utils/api";
+import liveApi from "../utils/api";
 
 
 
 export default function SASTResults() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const executionId = searchParams.get("executionId");
+  const reportProjectId = searchParams.get("projectId");
+  const api = executionResultsApi(liveApi, reportProjectId || id, executionId);
+
   const [loading, setLoading] = useState(true);
   const [scanLoading, setScanLoading] = useState(false);
   const [data, setData] = useState({ summary: {}, vulnerabilities: [], sonarMetrics: null });
@@ -41,7 +48,7 @@ export default function SASTResults() {
       setLoading(false);
     }
   };
-  useEffect(() => { load(); }, [id]);
+  useEffect(() => { load(); }, [id, executionId]);
 
   const runScan = async () => {
     setScanLoading(true);
@@ -168,11 +175,11 @@ export default function SASTResults() {
         subtitle={`Last scanned: ${data.lastScan || "Not scanned"}`}
         actions={
           <div className="flex items-center gap-2">
-            <button className="secondary-btn inline-flex items-center gap-2" onClick={exportReport}>
+            <button className="secondary-btn inline-flex items-center gap-2" onClick={exportReport} disabled={Boolean(executionId)}>
               <Download size={14} />
               Export Report
             </button>
-            <button className="primary-btn" onClick={runScan} disabled={scanLoading}>
+            <button className="primary-btn" onClick={runScan} disabled={Boolean(executionId) || scanLoading}>
               {scanLoading ? "Scanning... Please wait" : "Run SAST Scan"}
             </button>
           </div>

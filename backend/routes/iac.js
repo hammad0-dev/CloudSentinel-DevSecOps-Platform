@@ -5,7 +5,9 @@ const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
 const pool = require("../db");
+const { parseTrivyReport } = require("../services/trivyReport");
 const auth = require("../middleware/auth");
+const { resolvePipelineExecutionId } = require("../services/pipelineExecutionContext");
 
 const router = express.Router();
 
@@ -64,10 +66,6 @@ function spawnWithTimeout(label, command, args, spawnOptions, timeoutMs) {
   });
 }
 
-function parseTrivyJson(raw) {
-  try { return JSON.parse(raw); } catch { return null; }
-}
-
 function extractIacFindings(trivyData) {
   const findings = [];
   const results = trivyData?.Results || [];
@@ -120,6 +118,8 @@ router.post("/scan/:projectId", auth, async (req, res) => {
     );
     if (!projectRes.rows.length) return res.status(404).json({ error: "Project not found" });
 
+    const pipelineExecutionId = await resolvePipelineExecutionId(pool, req.user, projectId);
+
     const runningRes = await pool.query(
       "SELECT id FROM iac_scans WHERE project_id = $1 AND status = 'RUNNING' LIMIT 1",
       [projectId]
@@ -139,8 +139,8 @@ router.post("/scan/:projectId", auth, async (req, res) => {
     }
 
     const scanRow = await pool.query(
-      "INSERT INTO iac_scans (project_id, status, started_at) VALUES ($1, 'RUNNING', NOW()) RETURNING id",
-      [projectId]
+      "INSERT INTO iac_scans (project_id, pipeline_execution_id, status, started_at) VALUES ($1, $2, 'RUNNING', NOW()) RETURNING id",
+      [projectId, pipelineExecutionId]
     );
     scanId = scanRow.rows[0].id;
 
@@ -182,13 +182,8 @@ router.post("/scan/:projectId", auth, async (req, res) => {
     );
 
     const trivyRaw = typeof trivyResult === "object" ? trivyResult.stdout : trivyResult;
-    const trivyData = parseTrivyJson((trivyRaw || "").trim());
-
-    if (!trivyData && (trivyRaw || "").length > 0) {
-      console.warn("[iac-scan] Trivy stdout was not valid JSON:", String(trivyRaw).slice(0, 300));
-    }
-
-    const findings = trivyData ? extractIacFindings(trivyData) : [];
+    const trivyData = parseTrivyReport((trivyRaw || "").trim(), "Trivy IaC scan");
+    const findings = extractIacFindings(trivyData);
     const summary  = summarize(findings);
 
     await pool.query("DELETE FROM iac_findings WHERE project_id = $1", [projectId]);

@@ -3,7 +3,9 @@ const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
 const pool = require("../db");
+const { parseTrivyReport } = require("../services/trivyReport");
 const auth = require("../middleware/auth");
+const { resolvePipelineExecutionId } = require("../services/pipelineExecutionContext");
 
 const router = express.Router();
 
@@ -183,14 +185,6 @@ function runTrivy(args, cwd) {
 
 const TRIVY_FS_COMMON = ["fs", "--format", "json", "--scanners", "vuln,license", "--list-all-pkgs", "."];
 
-function parseTrivyJson(raw) {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
 function summarize(components) {
   const s = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0, total: 0 };
   components.forEach((c) => {
@@ -275,6 +269,8 @@ router.post("/scan/:projectId", auth, async (req, res) => {
     );
     if (!projectRes.rows.length) return res.status(404).json({ error: "Project not found" });
 
+    const pipelineExecutionId = await resolvePipelineExecutionId(pool, req.user, projectId);
+
     const [runningSastRes, runningDepRes] = await Promise.all([
       pool.query(
         "SELECT id FROM scan_history WHERE project_id = $1 AND scan_type = 'SAST' AND status = 'RUNNING' LIMIT 1",
@@ -303,8 +299,8 @@ router.post("/scan/:projectId", auth, async (req, res) => {
     }
 
     const runRow = await pool.query(
-      "INSERT INTO dependency_scans (project_id, status, target_type, started_at) VALUES ($1, 'RUNNING', 'fs', NOW()) RETURNING id",
-      [projectId]
+      "INSERT INTO dependency_scans (project_id, pipeline_execution_id, status, target_type, started_at) VALUES ($1, $2, 'RUNNING', 'fs', NOW()) RETURNING id",
+      [projectId, pipelineExecutionId]
     );
     scanId = runRow.rows[0].id;
 
@@ -352,8 +348,8 @@ router.post("/scan/:projectId", auth, async (req, res) => {
       sbomOutput = null;
     }
 
-    const trivyData = parseTrivyJson(trivyFsJson || "");
-    const components = trivyData ? extractComponents(trivyData) : [];
+    const trivyData = parseTrivyReport(trivyFsJson || "", "Trivy dependency scan");
+    const components = extractComponents(trivyData);
     const summary = summarize(components);
 
     if (components.length === 0 && trivyData) {
@@ -363,9 +359,6 @@ router.post("/scan/:projectId", auth, async (req, res) => {
           "or a *.gradle.lockfile / pom.xml. Trivy stderr (tail):",
         errTail || "(empty)"
       );
-    }
-    if (!trivyData && (trivyFsJson || "").length > 0) {
-      console.warn("[dep-scan] Trivy stdout was not valid JSON (first 200 chars):", String(trivyFsJson).slice(0, 200));
     }
 
     await pool.query("DELETE FROM sbom_components WHERE project_id = $1", [projectId]);

@@ -6,3 +6,5 @@ node_modules/
 dist/
 **/dist/
 .DS_Store
+
+.scan-workspaces/

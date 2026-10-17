@@ -9,6 +9,19 @@ function sonarBaseUrl() {
   return raw.replace(/\/$/, "");
 }
 
+// Map each CloudSentinel project ID to its imported SonarCloud project key.
+function sonarProjectKey(projectId) {
+  const mappings = JSON.parse(process.env.SONAR_PROJECT_KEYS || "{}");
+  const key = mappings[String(projectId)];
+  if (key && typeof key === "string") return key;
+  if (["sonarcloud.io", "sonarqube.us"].includes(new URL(sonarBaseUrl()).hostname)) {
+    const organization = process.env.SONAR_ORGANIZATION?.trim();
+    if (!organization) throw new Error("Set SONAR_ORGANIZATION to your SonarCloud organization key.");
+    return `${organization}_cloudsentinel_${projectId}`;
+  }
+  return `cloudsentinel_${projectId}`;
+}
+
 function parseEnvTimeoutMs(raw, fallback) {
   const n = Number.parseInt(String(raw ?? "").trim(), 10);
   return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -140,6 +153,7 @@ const shouldUseSonarBranchAnalysis = () =>
 
 module.exports = {
   severityOrder,
+  sonarProjectKey,
   sonarBaseUrl,
   assertSonarReachable,
   parseEnvTimeoutMs,

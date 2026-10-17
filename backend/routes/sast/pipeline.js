@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const {
+  sonarProjectKey,
   GIT_CLONE_TIMEOUT_MS,
   MAVEN_TIMEOUT_MS,
   GRADLE_TIMEOUT_MS,
@@ -49,7 +50,7 @@ function spawnWithTimeout(label, command, args, spawnOptions, timeoutMs) {
       if (settled) return;
       settled = true;
       finalize();
-      reject(err);
+      reject(label === "git clone" ? new Error(redactGitCredentials(err.message)) : err);
     });
 
     child.on("close", (code, signal) => {
@@ -60,7 +61,7 @@ function spawnWithTimeout(label, command, args, spawnOptions, timeoutMs) {
       else {
         const detail = ((stderr || "") + (stdout || "")).trim();
         reject(
-          new Error(detail || `${label || command}: exited with ${code}${signal ? ` (${signal})` : ""}`)
+          new Error((label === "git clone" ? redactGitCredentials(detail) : detail) || `${label || command}: exited with ${code}${signal ? ` (${signal})` : ""}`)
         );
       }
     });
@@ -75,6 +76,10 @@ function isUsableGithubToken(token) {
   if (t.startsWith("ghp_your_")) return false;
   return true;
 }
+function redactGitCredentials(value) {
+  return String(value || "").replace(/(https?:\/\/)[^/\s@]*@/gi, (_match, scheme) => scheme + "***@");
+}
+
 
 function githubHttpsCloneUrl(repoUrl, token) {
   if (!token) return repoUrl;
@@ -398,10 +403,14 @@ function runSonarScannerAsync(projectId, cloneTarget, sonarHost, branchName) {
   const exclusions =
     process.env.SAST_SONAR_EXCLUSIONS?.trim() || exclusionsDefault;
   const args = [
-    `-Dsonar.projectKey=cloudsentinel_${projectId}`,
+    `-Dsonar.projectKey=${sonarProjectKey(projectId)}`,
     `-Dsonar.projectBaseDir=${cloneTarget}`,
     `-Dsonar.sources=.`,
   ];
+  if (["sonarcloud.io", "sonarqube.us"].includes(new URL(sonarHost).hostname)) {
+    if (!process.env.SONAR_ORGANIZATION?.trim()) throw new Error("Set SONAR_ORGANIZATION to your SonarCloud organization key.");
+    args.push(`-Dsonar.organization=${process.env.SONAR_ORGANIZATION.trim()}`);
+  }
   if (javaBinaries) {
     args.push(`-Dsonar.java.binaries=${javaBinaries}`);
     if (!envBin && discoveredBin.length) {
