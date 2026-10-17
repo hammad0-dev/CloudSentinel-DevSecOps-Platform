@@ -1,0 +1,8 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict"),f=require("../services/dastFixture");
+const target={host:"fixture.allowed.test",port:8080,unauthorizedHost:"bad.test",unauthorizedIp:"10.0.0.9",unauthorizedPort:8081,scanId:"s1",networkId:"net1",filePath:"/tmp/nginx.conf"};
+test("generates scoped redirect fixture config",()=>{const c=f.nginxConfig(target);assert.match(c,/listen 8080/);assert.match(c,/redirect\/same/);assert.match(c,/169\.254\.169\.254/);});
+test("rejects invalid fixture config",()=>assert.throws(()=>f.stage({...target,port:0}),(e) => e.message.includes("invalid fixture")));
+test("provisions and verifies immutable identity",async()=>{const id="a".repeat(64);const a={calls:[],async run(x){this.calls.push(x);return {objectId:id};},async inspect(){return {normalized:{objectId:id,imageDigest:f.IMAGE,labels:{"cloudsentinel.owner":"cloudsentinel-s1","cloudsentinel.role":"fixture"}}};}};const r=await f.provision(a,target);assert.equal(r.id,id);assert.ok(a.calls[0].includes("--read-only"));});
+test("rejects identity mismatch",async()=>{const id="a".repeat(64);const a={async run(){return {objectId:id};},async inspect(){return {normalized:{objectId:id,imageDigest:"wrong",labels:{}}};}};await assert.rejects(()=>f.provision(a,target),(e) => e.message.includes("identity evidence"));});
+test("cleanup is ownership verified",async()=>{const id="a".repeat(64);const a={async inspect(){return {normalized:{objectId:id,labels:{"cloudsentinel.owner":"other","cloudsentinel.role":"fixture"}}};}};await assert.rejects(()=>f.cleanup(a,{id,owner:"cloudsentinel-s1"}),(e) => e.message.includes("unowned cleanup"));});
