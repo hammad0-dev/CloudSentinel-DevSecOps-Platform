@@ -1,0 +1,75 @@
+checks at 23:32:47 PKT
+## workload
+NAME                      READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                                                                                                          SELECTOR
+deployment.apps/p29-app   2/2     2            2           43s   p29-app      <account-id>.dkr.ecr.ap-south-1.amazonaws.com/cloudsentinel/p-29-app:be9279ca657a0c83b1b22584b9a3f5ee7a1ba6a6   app=p29-app
+
+NAME                                 DESIRED   CURRENT   READY   AGE   CONTAINERS   IMAGES                                                                                                          SELECTOR
+replicaset.apps/p29-app-6c75bf9887   2         2         2       43s   p29-app      <account-id>.dkr.ecr.ap-south-1.amazonaws.com/cloudsentinel/p-29-app:be9279ca657a0c83b1b22584b9a3f5ee7a1ba6a6   app=p29-app,pod-template-hash=6c75bf9887
+
+NAME                           READY   STATUS    RESTARTS   AGE   IP             NODE                                          NOMINATED NODE   READINESS GATES
+pod/p29-app-6c75bf9887-4lr5j   1/1     Running   0          43s   10.40.7.107    ip-10-40-14-29.ap-south-1.compute.internal    <none>           <none>
+pod/p29-app-6c75bf9887-kn5z7   1/1     Running   0          43s   10.40.25.118   ip-10-40-18-210.ap-south-1.compute.internal   <none>           <none>
+
+NAME                                          REFERENCE            TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/p29-app   Deployment/p29-app   cpu: <unknown>/70%   2         4         2          42s
+## pod security
+{"fsGroup":10001,"runAsGroup":10001,"runAsNonRoot":true,"runAsUser":10001,"seccompProfile":{"type":"RuntimeDefault"}}
+{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":10001,"runAsNonRoot":true,"runAsUser":10001}
+<account-id>.dkr.ecr.ap-south-1.amazonaws.com/cloudsentinel/p-29-app:be9279ca657a0c83b1b22584b9a3f5ee7a1ba6a6
+## service
+NAME      TYPE           CLUSTER-IP       EXTERNAL-IP   PORT(S)        AGE   SELECTOR
+p29-app   LoadBalancer   172.20.159.170   <pending>     80:30558/TCP   48s   app=p29-app
+## kyverno reports
+NAME                                   KIND         NAME                       PASS   FAIL   WARN   ERROR   SKIP   AGE
+0b751c6e-b2b7-41d4-aae4-3c48d18a7a1a   Deployment   p29-app                    7      0      0      0       0      10s
+387fa5a4-6db2-4538-b64b-8e4d42b7b809   Pod          p29-app-6c75bf9887-4lr5j   7      0      0      0       0      10s
+473834fa-3980-45c7-abed-dd1f96512fd4   Pod          p29-app-6c75bf9887-kn5z7   7      0      0      0       0      10s
+## secrets
+NAME                AGE     STATUS   CAPABILITIES   READY
+cloudsentinel-aws   3h26m   Valid    ReadWrite      True
+No resources found in cloudsentinel-p-29 namespace.
+## rbac
+cs-deployer create deployments: yes
+cs-deployer create secrets: no
+cs-deployer create externalsecrets.external-secrets.io: no
+cs-deployer get pods: yes
+cs-viewer create deployments: no
+cs-viewer create secrets: no
+cs-viewer create externalsecrets.external-secrets.io: no
+cs-viewer get pods: yes
+## load balancers
+## alarm
+OK
+monitoring at 23:37:54 PKT
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 337, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 355, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+prometheus running containers in ns: 
+prometheus cpu series for ns: ['6']
+loki log lines {namespace=cloudsentinel-p-29} last 15 min: Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 337, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 355, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+loki: 0 lines in 0 streams
+prometheus running containers in ns: ['2']

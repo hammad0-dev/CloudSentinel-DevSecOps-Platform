@@ -1,0 +1,121 @@
+{
+  "projectId": 29,
+  "status": "CONFIRMED",
+  "commit": "e97de3547abc70e520f5b22074810a12b8bd4549",
+  "classification": {
+    "analysis": {
+      "architecture": "one-tier",
+      "confidence": "medium",
+      "reason": "One application role detected, with no database dependency established in inspected files; this is not proof of absence.",
+      "confirmationRequired": true,
+      "languages": [
+        "Python"
+      ],
+      "frameworks": [
+        "flask"
+      ],
+      "databases": [],
+      "ports": [
+        8080
+      ],
+      "components": [
+        {
+          "file": "Dockerfile",
+          "role": "infrastructure",
+          "name": "Dockerfile",
+          "kind": "build declaration",
+          "runtimeConfirmed": false
+        },
+        {
+          "file": "requirements.txt",
+          "role": "backend",
+          "name": "flask",
+          "kind": "dependency",
+          "runtimeConfirmed": false
+        }
+      ],
+      "evidence": [
+        "Dockerfile: Dockerfile (infrastructure; build declaration, runtime not verified)",
+        "requirements.txt: flask (backend; dependency, runtime not verified)",
+        "requirements.txt: Python dependency manifest; clients do not prove a deployed database"
+      ],
+      "warnings": [],
+      "confirmedRuntimeServices": [],
+      "supportedTemplate": "network-only",
+      "applicationDeploymentSupported": false,
+      "limitations": "Repository declarations only, not confirmed runtime services. Networking-only template; no application, compute or database deployment."
+    },
+    "detectedArchitecture": "one-tier",
+    "confirmationRequired": true,
+    "warnings": [],
+    "result": "CONTAINER",
+    "template": "eks-project",
+    "architecture": "one-tier",
+    "reason": "one-tier: app (python/flask)",
+    "components": [
+      {
+        "name": "app",
+        "dir": "",
+        "stack": "python",
+        "framework": "flask",
+        "role": "backend",
+        "entrypoint": {
+          "kind": "repository-dockerfile",
+          "nonRootUser": true
+        },
+        "port": 8080,
+        "portSource": "Dockerfile EXPOSE",
+        "secretKeys": [],
+        "dbEnv": [],
+        "usesDatabase": false,
+        "public": true,
+        "dockerfile": "repository"
+      }
+    ],
+    "database": null,
+    "needsConfirmation": []
+  },
+  "history": [
+    {
+      "status": "ANALYZED",
+      "at": "2026-11-26T20:42:45.371Z"
+    },
+    {
+      "status": "CONFIRMED",
+      "at": "2026-11-26T20:45:08.562Z"
+    },
+    {
+      "status": "ANALYZED",
+      "at": "2026-11-28T15:25:24.579Z"
+    },
+    {
+      "status": "CONFIRMED",
+      "at": "2026-11-28T15:25:34.954Z"
+    },
+    {
+      "status": "AWAITING_APPROVAL",
+      "at": "2026-11-28T15:27:12.161Z"
+    },
+    {
+      "status": "ANALYZED",
+      "at": "2026-11-28T17:15:27.931Z"
+    },
+    {
+      "status": "CONFIRMED",
+      "at": "2026-11-28T17:15:32.319Z"
+    }
+  ],
+  "updatedAt": "2026-11-28T17:15:32.319Z",
+  "confirmation": {
+    "userId": 3,
+    "architecture": "one-tier",
+    "entrypoints": {},
+    "at": "2026-11-28T17:15:32.318Z"
+  },
+  "applyEnabled": false,
+  "applyBlockers": [
+    "Kill switch file present"
+  ],
+  "account": "<account-id>",
+  "region": "ap-south-1"
+}

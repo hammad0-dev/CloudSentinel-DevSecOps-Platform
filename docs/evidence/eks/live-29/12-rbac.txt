@@ -1,0 +1,21 @@
+namespace/cloudsentinel-p-29 created
+serviceaccount/cs-deployer created
+serviceaccount/cs-viewer created
+role.rbac.authorization.k8s.io/cloudsentinel-deployer created
+role.rbac.authorization.k8s.io/cloudsentinel-viewer created
+rolebinding.rbac.authorization.k8s.io/cloudsentinel-deployer created
+rolebinding.rbac.authorization.k8s.io/cloudsentinel-viewer created
+NAME                 STATUS   AGE   LABELS
+cloudsentinel-p-29   Active   6s    kubernetes.io/metadata.name=cloudsentinel-p-29,managed-by=cloudsentinel,owner=project-29,pod-security.kubernetes.io/enforce-version=latest,pod-security.kubernetes.io/enforce=restricted
+NAME                         AGE
+serviceaccount/cs-deployer   4s
+serviceaccount/cs-viewer     4s
+serviceaccount/default       7s
+
+NAME                                                    CREATED AT
+role.rbac.authorization.k8s.io/cloudsentinel-deployer   2026-11-28T17:41:25Z
+role.rbac.authorization.k8s.io/cloudsentinel-viewer     2026-11-28T17:41:26Z
+
+NAME                                                           ROLE                          AGE
+rolebinding.rbac.authorization.k8s.io/cloudsentinel-deployer   Role/cloudsentinel-deployer   4s
+rolebinding.rbac.authorization.k8s.io/cloudsentinel-viewer     Role/cloudsentinel-viewer     3s

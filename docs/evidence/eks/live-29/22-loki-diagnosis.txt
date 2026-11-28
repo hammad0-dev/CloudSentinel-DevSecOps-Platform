@@ -1,0 +1,6 @@
+loki diagnosis 23:50:30 PKT
+labels: container instance job namespace pod service_name
+{namespace="kyverno"} (last 1h): 711 lines, 3 streams
+{namespace=~"cloudsentinel-p-.*"} (last 1h): 0 lines, 0 streams
+p29-app stdout+stderr via kubectl: 0 lines in each pod (the app writes no output, including for /health)
+Alloy: keep regex cloudsentinel-p-.*|kyverno|external-secrets|falco; tailers opened for both p29-app pods at 18:31:49Z

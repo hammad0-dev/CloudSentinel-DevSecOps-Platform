@@ -1,0 +1,225 @@
+{
+  "projectId": 29,
+  "status": "APPLIED",
+  "commit": "e97de3547abc70e520f5b22074810a12b8bd4549",
+  "classification": {
+    "analysis": {
+      "architecture": "one-tier",
+      "confidence": "medium",
+      "reason": "One application role detected, with no database dependency established in inspected files; this is not proof of absence.",
+      "confirmationRequired": true,
+      "languages": [
+        "Python"
+      ],
+      "frameworks": [
+        "flask"
+      ],
+      "databases": [],
+      "ports": [
+        8080
+      ],
+      "components": [
+        {
+          "file": "Dockerfile",
+          "role": "infrastructure",
+          "name": "Dockerfile",
+          "kind": "build declaration",
+          "runtimeConfirmed": false
+        },
+        {
+          "file": "requirements.txt",
+          "role": "backend",
+          "name": "flask",
+          "kind": "dependency",
+          "runtimeConfirmed": false
+        }
+      ],
+      "evidence": [
+        "Dockerfile: Dockerfile (infrastructure; build declaration, runtime not verified)",
+        "requirements.txt: flask (backend; dependency, runtime not verified)",
+        "requirements.txt: Python dependency manifest; clients do not prove a deployed database"
+      ],
+      "warnings": [],
+      "confirmedRuntimeServices": [],
+      "supportedTemplate": "network-only",
+      "applicationDeploymentSupported": false,
+      "limitations": "Repository declarations only, not confirmed runtime services. Networking-only template; no application, compute or database deployment."
+    },
+    "detectedArchitecture": "one-tier",
+    "confirmationRequired": true,
+    "warnings": [],
+    "result": "CONTAINER",
+    "template": "eks-project",
+    "architecture": "one-tier",
+    "reason": "one-tier: app (python/flask)",
+    "components": [
+      {
+        "name": "app",
+        "dir": "",
+        "stack": "python",
+        "framework": "flask",
+        "role": "backend",
+        "entrypoint": {
+          "kind": "repository-dockerfile",
+          "nonRootUser": true
+        },
+        "port": 8080,
+        "portSource": "Dockerfile EXPOSE",
+        "secretKeys": [],
+        "dbEnv": [],
+        "usesDatabase": false,
+        "public": true,
+        "dockerfile": "repository"
+      }
+    ],
+    "database": null,
+    "needsConfirmation": []
+  },
+  "history": [
+    {
+      "status": "ANALYZED",
+      "at": "2026-11-26T20:42:45.371Z"
+    },
+    {
+      "status": "CONFIRMED",
+      "at": "2026-11-26T20:45:08.562Z"
+    },
+    {
+      "status": "ANALYZED",
+      "at": "2026-11-28T15:25:24.579Z"
+    },
+    {
+      "status": "CONFIRMED",
+      "at": "2026-11-28T15:25:34.954Z"
+    },
+    {
+      "status": "AWAITING_APPROVAL",
+      "at": "2026-11-28T15:27:12.161Z"
+    },
+    {
+      "status": "ANALYZED",
+      "at": "2026-11-28T17:15:27.931Z"
+    },
+    {
+      "status": "CONFIRMED",
+      "at": "2026-11-28T17:15:32.319Z"
+    },
+    {
+      "status": "AWAITING_APPROVAL",
+      "at": "2026-11-28T17:17:20.877Z"
+    },
+    {
+      "status": "AWAITING_APPROVAL",
+      "at": "2026-11-28T17:34:08.522Z"
+    },
+    {
+      "status": "APPLYING",
+      "at": "2026-11-28T17:34:11.455Z"
+    },
+    {
+      "status": "APPLIED",
+      "at": "2026-11-28T17:34:18.791Z"
+    }
+  ],
+  "updatedAt": "2026-11-28T17:34:18.791Z",
+  "confirmation": {
+    "userId": 3,
+    "architecture": "one-tier",
+    "entrypoints": {},
+    "at": "2026-11-28T17:15:32.318Z"
+  },
+  "plan": {
+    "kind": "apply",
+    "hash": "457dcacd4aa312243132e023d898ae60895d41c047520e8594ce302bc9cc80bf",
+    "configurationHash": "05f5e269902e79b40dedd90de98f07fad8a719d41019b45ac24182ca29e54e34",
+    "expected": {
+      "projectId": 29,
+      "components": [
+        "app"
+      ],
+      "database": null
+    },
+    "summary": [
+      {
+        "address": "module.workload[\"app\"].aws_cloudwatch_log_group.this",
+        "type": "aws_cloudwatch_log_group",
+        "actions": [
+          "create"
+        ],
+        "projectId": 29
+      },
+      {
+        "address": "module.workload[\"app\"].aws_ecr_repository.this",
+        "type": "aws_ecr_repository",
+        "actions": [
+          "create"
+        ],
+        "projectId": 29
+      },
+      {
+        "address": "module.workload[\"app\"].aws_iam_role.irsa",
+        "type": "aws_iam_role",
+        "actions": [
+          "create"
+        ],
+        "projectId": 29
+      },
+      {
+        "address": "module.workload[\"app\"].aws_iam_role_policy.irsa",
+        "type": "aws_iam_role_policy",
+        "actions": [
+          "create"
+        ],
+        "projectId": 29
+      },
+      {
+        "address": "module.workload[\"app\"].aws_secretsmanager_secret.this",
+        "type": "aws_secretsmanager_secret",
+        "actions": [
+          "create"
+        ],
+        "projectId": 29
+      }
+    ],
+    "createdAt": "2026-11-28T17:17:20.876Z",
+    "expiresAt": "2026-11-28T17:47:20.876Z",
+    "stateKey": "projects/29/eks/terraform.tfstate"
+  },
+  "approval": {
+    "kind": "apply",
+    "hash": "457dcacd4aa312243132e023d898ae60895d41c047520e8594ce302bc9cc80bf",
+    "userId": 3,
+    "at": "2026-11-28T17:34:08.521Z",
+    "expiresAt": "2026-11-28T17:47:20.876Z",
+    "consumedAt": "2026-11-28T17:34:11.455Z"
+  },
+  "outputs": {
+    "components": {
+      "app": {
+        "log_group_name": "/cloudsentinel/projects/29/app",
+        "namespace": "cloudsentinel-p-29",
+        "repository_url": "<account-id>.dkr.ecr.ap-south-1.amazonaws.com/cloudsentinel/p-29-app",
+        "role_arn": "<arn>",
+        "secret_name": "cloudsentinel/p-29/app",
+        "service_account": "p29-app"
+      }
+    },
+    "database": null
+  },
+  "applied": {
+    "addresses": [
+      "module.workload[\"app\"].aws_cloudwatch_log_group.this",
+      "module.workload[\"app\"].aws_ecr_repository.this",
+      "module.workload[\"app\"].aws_iam_role.irsa",
+      "module.workload[\"app\"].aws_iam_role_policy.irsa",
+      "module.workload[\"app\"].aws_secretsmanager_secret.this"
+    ],
+    "at": "2026-11-28T17:34:18.791Z",
+    "planHash": "457dcacd4aa312243132e023d898ae60895d41c047520e8594ce302bc9cc80bf",
+    "stateBackup": "terraform.tfstate.apply.2026-11-28T17-34-18-147Z"
+  },
+  "applyEnabled": true,
+  "applyBlockers": [],
+  "account": "<account-id>",
+  "region": "ap-south-1"
+}

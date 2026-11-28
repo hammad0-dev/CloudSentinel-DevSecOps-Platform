@@ -1,0 +1,3 @@
+Execution 126 (project 29) was started by the real GitHub push webhook (commit be9279ca657a0c83b1b22584b9a3f5ee7a1ba6a6,
+the user's README commit) at 2026-11-28 23:31:01 PKT. No signed local push was sent for this run.
+Backend: branch fix/promote-index-digest, commit b39a2e3 (push verification accepts the tag's own digest).

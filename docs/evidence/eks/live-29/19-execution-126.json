@@ -1,0 +1,65 @@
+{
+ "status": "COMPLETED",
+ "stages_completed": "SAST, Dependency, IaC, Deploy, DAST, Promote",
+ "failure_reason": null,
+ "started_at": "2026-11-28T18:31:01.153Z",
+ "completed_at": "2026-11-28T18:32:23.036Z",
+ "source_commit": "be9279ca657a0c83b1b22584b9a3f5ee7a1ba6a6",
+ "promote_result": {
+  "tag": "be9279ca657a0c83b1b22584b9a3f5ee7a1ba6a6",
+  "image": "<account-id>.dkr.ecr.ap-south-1.amazonaws.com/cloudsentinel/p-29-app:be9279ca657a0c83b1b22584b9a3f5ee7a1ba6a6",
+  "stage": "Promote",
+  "steps": [
+   {
+    "at": "2026-11-28T18:31:46.222Z",
+    "name": "infrastructure",
+    "detail": "already applied",
+    "outcome": "APPLIED"
+   },
+   {
+    "at": "2026-11-28T18:31:47.780Z",
+    "name": "cluster",
+    "detail": "eks-cloudsentinel",
+    "outcome": "REACHABLE"
+   },
+   {
+    "at": "2026-11-28T18:31:55.411Z",
+    "name": "push",
+    "detail": "<account-id>.dkr.ecr.ap-south-1.amazonaws.com/cloudsentinel/p-29-app:be9279ca657a0c83b1b22584b9a3f5ee7a1ba6a6",
+    "outcome": "PUSHED"
+   },
+   {
+    "at": "2026-11-28T18:32:01.567Z",
+    "name": "dry-run",
+    "outcome": "ADMITTED"
+   },
+   {
+    "at": "2026-11-28T18:32:07.869Z",
+    "name": "apply",
+    "outcome": "APPLIED"
+   },
+   {
+    "at": "2026-11-28T18:32:21.099Z",
+    "name": "rollout",
+    "detail": "Waiting for deployment \"p29-app\" rollout to finish: 0 of 2 updated replicas are available... | Waiting for deployment \"p29-app\" rollout to finish: 1 of 2 updated replicas are available... | deployment \"p29-app\" successfully rolled out",
+    "outcome": "OK"
+   },
+   {
+    "at": "2026-11-28T18:32:23.017Z",
+    "name": "health",
+    "detail": "GET /health -> 200 via port-forward",
+    "outcome": "OK"
+   }
+  ],
+  "pushed": true,
+  "reason": "p-29-app:be9279ca657a0c83b1b22584b9a3f5ee7a1ba6a6 rolled out to eks-cloudsentinel and is healthy",
+  "status": "PROMOTED",
+  "target": "eks",
+  "approval": "manual",
+  "component": "app",
+  "namespace": "cloudsentinel-p-29",
+  "startedAt": "2026-11-28T18:31:46.218Z",
+  "deployment": "p29-app",
+  "finishedAt": "2026-11-28T18:32:23.021Z"
+ }
+}

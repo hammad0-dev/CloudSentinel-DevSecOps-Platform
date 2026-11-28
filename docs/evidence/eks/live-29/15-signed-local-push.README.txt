@@ -1,0 +1,10 @@
+signed local push, simulating the GitHub webhook; delivery ID local-20261128-231630
+
+Execution 125 for project 29 was NOT started by GitHub. It was started at 2026-11-28 23:16:30 PKT by a push
+payload posted to http://localhost:3000/api/webhooks/github, signed (X-Hub-Signature-256) with project 29's
+webhook secret read from the database inside one process (never printed or stored).
+- ref refs/heads/main, after = e97de3547abc70e520f5b22074810a12b8bd4549 (real head from `git ls-remote` at 23:16:09)
+- head_commit.message labels the payload as a signed local push
+- Provenance mode is off: the pipeline clones the default branch at run time; `after` is recorded, not checked out.
+- The run shows triggered_by = webhook in the database although GitHub sent nothing (the GitHub push did not
+  start a run; under investigation by the user).
