@@ -59,9 +59,14 @@ function targetConfig(env = process.env) {
 }
 
 // ---- infrastructure: APPLIED, or generate + plan + allowlist, then manual stop or gate-approved apply -------------
-async function ensureInfrastructure({ project, settings, engine, principal, executionId, audit, result }) {
+async function ensureInfrastructure({ project, settings, engine, principal, executionId, audit, result, autoDeploy = false }) {
   let data = await engine.get(project.id);
   if (data.status === 'APPLIED' && data.outputs) return { data };
+  // AUTO_DEPLOY_ENABLED=true (services/autoDeploy): with auto_after_gates the owner confirms the architecture first;
+  // the stage then never plans or applies by itself (the confirmation does). Flag off: unchanged behaviour below.
+  if (autoDeploy && settings.approval === 'auto_after_gates' && (!BUSY.includes(data.status) || data.status === 'DESTROYED')) {
+    return { stop: [STATUS.APPROVAL_REQUIRED, 'auto deploy: the project owner must confirm the architecture (email or Cloud page)'] };
+  }
   if (BUSY.includes(data.status)) return { stop: [STATUS.NEEDS_REVIEW, `infrastructure is ${data.status}; a human must review it`] };
   const reusable = data.status === 'AWAITING_APPROVAL' && data.plan && Date.parse(data.plan.expiresAt) > Date.now() && !data.approval;
   if (!reusable) {
@@ -93,7 +98,7 @@ async function ensureInfrastructure({ project, settings, engine, principal, exec
 // ctx: { project, executionId, settings, stagesCompleted, earlierFailed, image: { localImageId, sourceCommit } }
 // deps: { engine, kube, registry, audit(entry), config, required }
 async function promote(ctx, deps) {
-  const { project, executionId, settings = settingsFrom(null), stagesCompleted = [], earlierFailed = false, image = {} } = ctx;
+  const { project, executionId, settings = settingsFrom(null), stagesCompleted = [], earlierFailed = false, image = {}, autoDeploy = false } = ctx;
   const result = { stage: 'Promote', target: settings.target, approval: settings.approval, startedAt: new Date().toISOString(), steps: [] };
   const audit = entry => deps.audit({ executionId, by: `pipeline:execution-${executionId}`, ...entry }).catch(() => {});
   const done = async (status, reason, extra = {}) => {
@@ -114,7 +119,7 @@ async function promote(ctx, deps) {
 
   // 1. infrastructure
   let infra;
-  try { infra = await ensureInfrastructure({ project, settings, engine: deps.engine, principal: `pipeline:execution-${executionId}`, executionId, audit, result }); }
+  try { infra = await ensureInfrastructure({ project, settings, engine: deps.engine, principal: `pipeline:execution-${executionId}`, executionId, audit, result, autoDeploy }); }
   catch (e) { return done(STATUS.FAILED, `infrastructure step failed: ${safeMsg(e)}`); }
   if (infra.stop) { step('infrastructure', infra.stop[0]); return done(infra.stop[0], infra.stop[1]); }
   const data = infra.data;
@@ -341,7 +346,8 @@ async function runForPipeline({ pool, projectId, executionId, userId, stagesComp
     const { WorkloadInfrastructure } = require('./eksWorkloadEngine');
     const engine = given.engine || new WorkloadInfrastructure({ source: p => repositoryFiles(p, { withCode: true }) });
     const config = given.config || targetConfig();
-    result = await promote({ project, executionId, settings, stagesCompleted, image: { localImageId: deployResult?.localImageId, sourceCommit: String(deployResult?.sourceCommit || '').trim() } }, {
+    const autoDeploy = given.autoDeploy ?? require('./autoDeploy/config').config().enabled;
+    result = await promote({ project, executionId, settings, stagesCompleted, autoDeploy, image: { localImageId: deployResult?.localImageId, sourceCommit: String(deployResult?.sourceCommit || '').trim() } }, {
       engine, config, kube: given.kube || kubeAdapter(config), registry: given.registry || ecrAdapter(config),
       audit: given.audit || (entry => engine.recordAudit(project.id, entry)),
     });

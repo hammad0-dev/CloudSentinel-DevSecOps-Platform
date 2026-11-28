@@ -396,3 +396,20 @@ test('workload plan precheck: listed cluster with DescribeCluster denied still p
   await e.analyze({ id: 42 }, 'u'); await e.confirm({ id: 42 }, 'u', { architecture: 'two-tier' });
   assert.equal((await e.plan({ id: 42 }, 'u')).status, 'AWAITING_APPROVAL');
 });
+
+test('destroy can be re-planned (the read-only previous destroy.tfplan is replaced) and an old approval never applies', async t => {
+  const old = { ...process.env }; t.after(() => { process.env = old; });
+  process.env.INFRA_APPLY_ENABLED = 'true'; delete process.env.INFRA_KILL_SWITCH;
+  const calls = [], e = await engine(t, calls), project = { id: 42 };
+  await e.analyze(project, 'u1'); await e.confirm(project, 'u1', { architecture: 'two-tier' });
+  let r = await e.plan(project, 'u1'); r = await e.approve(project, 'u1', { hash: r.plan.hash }); r = await e.apply(project, 'u1');
+  const first = await e.destroyPlan(project, 'u1');
+  await e.approve(project, 'u1', { hash: first.destroyPlan.hash, kind: 'destroy' });
+  await new Promise(res => setTimeout(res, 5)); // the fake plan file content includes a timestamp
+  const second = await e.destroyPlan(project, 'u1'); // before the fix: EACCES on the 0400 file
+  assert.equal(second.status, 'AWAITING_DESTROY_APPROVAL');
+  assert.notEqual(second.destroyPlan.hash, first.destroyPlan.hash);
+  await assert.rejects(e.destroy(project, 'u1'), /Approval missing, expired, already used or for another plan/);
+  await e.approve(project, 'u1', { hash: second.destroyPlan.hash, kind: 'destroy' });
+  assert.equal((await e.destroy(project, 'u1')).status, 'DESTROYED');
+});

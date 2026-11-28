@@ -250,6 +250,10 @@ async function runPipeline(executionId, projectId, userId, options = {}) {
       try{await require('./deploymentEligibility').record(pool,{projectId,executionId,userId});}
       catch(_){console.error('[deployment-eligibility] Evidence persistence unavailable; no deployment authorized');}
     }
+    // Auto-deploy emails after every run (services/autoDeploy). AUTO_DEPLOY_ENABLED unset/false: nothing happens.
+    if(!awaitingActiveAuthorization&&require('./autoDeploy/config').config().enabled){
+      require('./autoDeploy').instance().onPipelineFinished({projectId,executionId}).catch(()=>console.error('[auto-deploy] pipeline notification failed'));
+    }
   }
 }
 async function resumeActive(executionId,projectId,userId){

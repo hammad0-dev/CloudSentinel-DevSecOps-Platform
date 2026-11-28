@@ -1,5 +1,6 @@
 import StaticDeploymentPanel from "../components/StaticDeploymentPanel";
 import InfrastructureWorkflow from "../components/InfrastructureWorkflow";
+import AutoDeployPanel from "../components/AutoDeployPanel";
 import { routeTableLabel } from "../lib/cloudRoutes";
 import { useEffect, useState } from "react";
 import PageHeader from "../components/PageHeader";
@@ -37,6 +38,7 @@ export default function CloudDeployment() {
     {loading ? <p role="status">Reading AWS inventory…</p> : <NetworkPanel network={network}/>}
     {project && <StaticDeploymentPanel key={`static-${project}`} projectId={project}/>}
     {project && <InfrastructureWorkflow key={project} projectId={project}/>}
+    <AutoDeployPanel projectId={project}/>
     <div className="card p-5"><h3 className="font-bold">Security findings</h3><p>No cloud security assessment is connected. No AWS, GCP or Azure findings are asserted.</p></div>
   </div>;
 }
