@@ -156,3 +156,9 @@ marked **TBC** until they are confirmed against the SRS.
 | E2E (TBC) | - | Clean Node.js fixture that passes every stage | `test-fixtures/cloudsentinel-test-node-clean`, `scripts/e2e-smoke.js` (`node-clean`) | `docs/evidence/pipeline/run7-*`, `node-clean-precheck.txt` |
 
 Run: `cd backend && npm run test:ml`; services: `pytest services-ml/ml-sast/tests`, `pytest services-ml/ml-dast`.
+
+## EKS live test runbook (docs/eks-live-test-runbook)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 8 | FE-1, FE-3, FE-5 | Runbook for one live session: recreate the shared environment, engine plan/approve/apply for project 29, promote with `promote_target=eks` / `manual`, checks, ordered destroy (load balancer before the VPC) and leftover check; cost and hard stop; read-only pre-flight results | `docs/eks-live-test-runbook.md` | pre-flight table in the runbook (2026-11-28); no AWS resource created |
