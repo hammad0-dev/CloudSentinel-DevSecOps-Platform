@@ -1,0 +1,42 @@
+'use strict';
+// Kubernetes side of a project destroy. Works only inside the project's own namespace cloudsentinel-p-<id>, derived
+// from the validated numeric project id (never from request text), always with the explicit --context, and never
+// touches cluster-scoped objects (nodes, CRDs, policies, other namespaces): the shared cluster and platform cannot be
+// destroyed through here.
+//
+// Order: delete every Service in the namespace and wait (the AWS load-balancer cleanup finalizer keeps a LoadBalancer
+// Service until its load balancer is deleted, so a finished delete means the load balancer is gone), check that no
+// Service is left, then delete the namespace (Deployment, pods, RBAC). No AWS API is called here.
+const { exec } = require('../promoteStage');
+
+const namespaceFor = projectId => {
+  if (!Number.isSafeInteger(projectId) || projectId < 1) throw Object.assign(new Error('Invalid project'), { safe: true, status: 400 });
+  return `cloudsentinel-p-${projectId}`;
+};
+const NS = /^cloudsentinel-p-[1-9][0-9]*$/;
+
+function kubeDestroyAdapter({ context, run = exec, kubectl = process.env.PROMOTE_KUBECTL_BIN || 'kubectl', timeoutSeconds = 600 } = {}) {
+  const k = (args, timeout = 60000) => {
+    if (!/^[A-Za-z0-9._@:-]{1,100}$/.test(context || '')) return Promise.resolve({ code: 1, stdout: '', stderr: 'kube context not configured' });
+    return run(kubectl, ['--context', context, ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME }, timeout });
+  };
+  const guard = ns => { if (!NS.test(ns)) throw Object.assign(new Error('Only project namespaces can be removed'), { safe: true, status: 400 }); };
+  return {
+    async reachable() { return (await k(['get', '--raw', '/readyz', '--request-timeout=15s'], 20000)).code === 0; },
+    async removeServices(ns) {
+      guard(ns);
+      const d = await k(['-n', ns, 'delete', 'service', '--all', '--wait=true', `--timeout=${timeoutSeconds}s`, '--ignore-not-found'], (timeoutSeconds + 30) * 1000);
+      if (d.code !== 0 && !/NotFound|not found/i.test(d.stderr)) throw Object.assign(new Error('could not delete the project Service (its load balancer may still exist)'), { safe: true });
+      const left = await k(['-n', ns, 'get', 'service', '-o', 'name', '--ignore-not-found']);
+      if (left.code !== 0 && !/NotFound|not found/i.test(left.stderr)) throw Object.assign(new Error('could not confirm that the load balancer is gone'), { safe: true });
+      if (left.stdout.trim()) throw Object.assign(new Error('a project Service still exists; its load balancer is not gone'), { safe: true });
+    },
+    async removeNamespace(ns) {
+      guard(ns);
+      const d = await k(['delete', 'namespace', ns, '--wait=true', `--timeout=${timeoutSeconds}s`, '--ignore-not-found'], (timeoutSeconds + 30) * 1000);
+      if (d.code !== 0 && !/NotFound|not found/i.test(d.stderr)) throw Object.assign(new Error('could not delete the project namespace'), { safe: true });
+    },
+  };
+}
+
+module.exports = { kubeDestroyAdapter, namespaceFor, NS };

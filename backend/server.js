@@ -65,6 +65,7 @@ app.use("/api/kubernetes", require("./routes/kubernetes"));
 app.use("/api/static-deployments", require("./routes/staticDeployments"));
 app.use("/api/cloud", require("./routes/cloud"));
 app.use("/api/infrastructure", require("./routes/infrastructure"));
+app.use("/api/auto-deploy", require("./routes/autoDeploy")); // 404 for every route unless AUTO_DEPLOY_ENABLED=true
 app.use("/api/monitoring", require("./routes/monitoring"));
 app.use("/api/secrets", require("./routes/secrets"));
 

@@ -46,6 +46,10 @@ const templates = {
     ...(blockedReason ? [`Blocked because: ${blockedReason}`] : []),
     ...(deployment ? [`Deployment: ${deployment}`] : []),
   ], [{ label: 'Execution report', url: reportLink }]),
+  deploymentRefused: ({ project: p, reason }) => build(`deployment of ${project(p)} was not started`, [
+    `CloudSentinel did not deploy ${project(p)}: ${reason}.`,
+    'Nothing was applied. When the cause is fixed, confirm the architecture again on the Cloud page.',
+  ]),
   // (d)
   destroyed: ({ project: p, reason, at }) => build(`deployment of ${project(p)} destroyed`, [
     `The deployment of ${project(p)} was destroyed at ${when(at)}.`,

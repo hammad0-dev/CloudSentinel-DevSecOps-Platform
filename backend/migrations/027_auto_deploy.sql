@@ -24,3 +24,29 @@ CREATE TABLE IF NOT EXISTS auto_deploy_links (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS auto_deploy_links_project ON auto_deploy_links (project_id, action);
+
+-- One row per automatic deployment of a project. expires_at is the auto-destroy time; the timers are re-armed from
+-- these rows when the backend starts. Open statuses (resources may exist): DEPLOYING, ACTIVE, DESTROYING,
+-- DESTROY_FAILED. At most one open row per project (partial unique index).
+CREATE TABLE IF NOT EXISTS auto_deployments (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROYED', 'DESTROY_FAILED', 'REFUSED')),
+  architecture TEXT CHECK (architecture IS NULL OR length(architecture) <= 40),
+  source_execution_id INTEGER REFERENCES pipeline_executions(id) ON DELETE SET NULL,
+  plan_hash TEXT CHECK (plan_hash IS NULL OR plan_hash ~ '^[a-f0-9]{64}$'),
+  estimated_hourly_cost NUMERIC(10, 4),
+  confirmed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  applied_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ NOT NULL,
+  warned_at TIMESTAMPTZ,
+  destroyed_at TIMESTAMPTZ,
+  destroy_reason TEXT CHECK (destroy_reason IS NULL OR destroy_reason IN ('owner', 'admin', 'ttl', 'recovery')),
+  last_error TEXT CHECK (last_error IS NULL OR length(last_error) <= 400),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS auto_deployments_one_open_per_project ON auto_deployments (project_id)
+  WHERE status IN ('DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROY_FAILED');
+CREATE INDEX IF NOT EXISTS auto_deployments_open ON auto_deployments (status, expires_at);
