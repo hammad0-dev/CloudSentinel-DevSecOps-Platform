@@ -13,6 +13,7 @@
 const { templates } = require('./emails');
 const { estimate, withinCap } = require('./cost');
 const { requiredStages } = require('../promoteStage');
+const { namespaceFor } = require('./kube');
 
 const fail = (message, status = 409) => Object.assign(new Error(message), { safe: true, status });
 const OPEN = ['DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROY_FAILED'];
@@ -35,7 +36,7 @@ class AutoDeploy {
   constructor(deps) {
     Object.assign(this, { now: () => Date.now(), log: console, background: fn => { fn().catch(e => this.log.error?.(`[auto-deploy] ${e.safe ? e.message : 'unexpected error'}`)); } }, deps);
     this.cfg = deps.config;
-    this.inFlight = new Map(); // projectId -> promise (one operation per project in this process)
+    this.inFlight = new Map(); // projectId -> { kind: 'deploy' | 'destroy', promise }: one operation per project
   }
   enabled() { return this.cfg.enabled === true; }
   assertEnabled() { if (!this.enabled()) throw fail('Auto deploy is disabled', 404); }
@@ -137,9 +138,9 @@ class AutoDeploy {
     });
     if (!created.ok) throw fail(created.reason);
     await this.audit(project.id, { action: 'auto-confirm', userId, architecture, executionId: gate.executionId, via: token ? 'email-link' : 'cloud-page' });
-    const job = this.deploy(project, created.deployment, gate.executionId);
-    this.inFlight.set(project.id, job);
-    this.background(() => job.finally(() => this.inFlight.delete(project.id)));
+    const job = this.deploy(project, created.deployment, gate.executionId).finally(() => this.inFlight.delete(project.id));
+    this.inFlight.set(project.id, { kind: 'deploy', promise: job });
+    this.background(() => job);
     return { status: 'DEPLOYING', deploymentId: created.deployment.id };
   }
 
@@ -175,14 +176,141 @@ class AutoDeploy {
     return this.store.deploymentById(id);
   }
 
+  // Any apply failure: run the engine's existing recovery destroy (scoped to what the failed apply created: in the
+  // saved state AND in the approved plan), approved by the system for the same owner, then email the owner. If the
+  // recovery does not complete, the deployment stays DESTROY_FAILED and the owner and the administrator are told.
   async applyFailed(project, id, error) {
     const reason = error?.safe ? error.message : 'apply failed';
-    await this.store.updateDeployment(id, { status: 'DESTROY_FAILED', last_error: reason.slice(0, 400) });
+    await this.store.updateDeployment(id, { status: 'DESTROYING', destroy_reason: 'recovery', last_error: reason.slice(0, 400) });
     await this.audit(project.id, { action: 'auto-apply', result: 'FAILED', error: reason.slice(0, 400) });
-    const message = templates.applyFailed({ project, at: new Date(this.now()), recovered: false });
+    let recovered = false;
+    try {
+      await this.engineDestroy(project, 'recovery');
+      recovered = true;
+      await this.store.updateDeployment(id, { status: 'DESTROYED', destroyed_at: new Date(this.now()).toISOString() });
+      await this.audit(project.id, { action: 'auto-recovery-destroy', result: 'DESTROYED' });
+    } catch (e) {
+      await this.store.updateDeployment(id, { status: 'DESTROY_FAILED', last_error: `recovery destroy failed: ${e.safe ? e.message : 'unexpected error'}`.slice(0, 400) });
+      await this.audit(project.id, { action: 'auto-recovery-destroy', result: 'FAILED', error: e.safe ? e.message.slice(0, 300) : 'unexpected error' });
+    }
+    const message = templates.applyFailed({ project, at: new Date(this.now()), recovered });
     await this.notifyOwner(project, 'apply-failed', `apply-failed:${id}`, message);
-    await this.notifyAdmins('apply-failed', `apply-failed:${id}`, message);
+    if (!recovered) await this.notifyAdmins('apply-failed', `apply-failed:${id}`, message);
     return this.store.deploymentById(id);
+  }
+
+  // destroy-plan -> system approval of the exact destroy hash -> destroy (all engine gates apply: INFRA_APPLY_ENABLED,
+  // kill switch, protected projects, destroy allowlist). Nothing to destroy is not an error (idempotent).
+  async engineDestroy(project, by) {
+    const principal = principalFor(project.user_id);
+    const current = await this.engine.get(project.id);
+    if (!['APPLIED', 'AWAITING_DESTROY_APPROVAL', 'NEEDS_OPERATOR_REVIEW'].includes(current.status)) return { status: current.status, skipped: true };
+    const planned = await this.engine.destroyPlan(project, principal);
+    await this.audit(project.id, { action: 'auto-approve-destroy', planHash: planned.destroyPlan.hash, reason: `destroy requested by ${by}`, resources: planned.destroyPlan.summary.length });
+    await this.engine.approve(project, principal, { hash: planned.destroyPlan.hash, kind: 'destroy', approvedBy: `auto deploy destroy requested by ${by}` });
+    return this.engine.destroy(project, principal);
+  }
+
+  // ---- destroy (owner, admin, auto-destroy timer) -------------------------------------------------------------
+  // Order: project Services (wait until their load balancers are gone) -> project namespace -> engine destroy.
+  // Idempotent: a project with nothing left returns DESTROYED without doing anything; a running destroy is joined.
+  async destroy(project, { by, actorId = null }) {
+    this.assertEnabled();
+    if (!['owner', 'admin', 'ttl'].includes(by)) throw fail('Invalid destroy request', 400);
+    const running = this.inFlight.get(project.id);
+    if (running) {
+      if (running.kind === 'destroy') return running.promise;
+      throw fail('The deployment is still being created; destroy it when it is ACTIVE (or let the timer remove it)');
+    }
+    const promise = this.runDestroy(project, by, actorId).finally(() => this.inFlight.delete(project.id));
+    this.inFlight.set(project.id, { kind: 'destroy', promise });
+    return promise;
+  }
+
+  async runDestroy(project, by, actorId) {
+    const dep = await this.store.currentDeployment(project.id);
+    const open = dep && OPEN.includes(dep.status) ? dep : null;
+    const engineState = (await this.engine.get(project.id)).status;
+    const engineHasResources = ['APPLIED', 'AWAITING_DESTROY_APPROVAL', 'NEEDS_OPERATOR_REVIEW'].includes(engineState);
+    if (!open && !engineHasResources) return { status: 'DESTROYED', alreadyDestroyed: true };
+    if (open) await this.store.updateDeployment(open.id, { status: 'DESTROYING', destroy_reason: by });
+    await this.audit(project.id, { action: 'auto-destroy-start', by, actorId });
+    try {
+      const ns = namespaceFor(project.id);
+      await this.kube.removeServices(ns); // returns only when the project's load balancers are gone
+      await this.kube.removeNamespace(ns);
+      await this.engineDestroy(project, by);
+      const at = new Date(this.now()).toISOString();
+      if (open) await this.store.updateDeployment(open.id, { status: 'DESTROYED', destroyed_at: at, last_error: null });
+      await this.audit(project.id, { action: 'auto-destroy', result: 'DESTROYED', by, actorId });
+      await this.notifyOwner(project, 'destroyed', `destroyed:${open ? open.id : `p${project.id}-${at}`}`, templates.destroyed({ project, reason: by, at }));
+      return { status: 'DESTROYED' };
+    } catch (e) {
+      const reason = e.safe ? e.message : 'unexpected error';
+      if (open) await this.store.updateDeployment(open.id, { status: 'DESTROY_FAILED', last_error: reason.slice(0, 400) });
+      await this.audit(project.id, { action: 'auto-destroy', result: 'FAILED', by, actorId, error: reason.slice(0, 300) });
+      const message = templates.destroyFailed({ project, at: new Date(this.now()), reason });
+      const key = `destroy-failed:${open ? open.id : project.id}:${Math.floor(this.now() / 3600e3)}`;
+      await this.notifyOwner(project, 'destroy-failed', key, message);
+      await this.notifyAdmins('destroy-failed', key, message);
+      throw fail(`Destroy failed: ${reason}. The administrator has been notified.`, 502);
+    }
+  }
+
+  // ---- timers: re-armed from the database on every start, then checked every AUTO_DEPLOY_SWEEP_SECONDS -----------
+  start() {
+    if (!this.enabled() || this.timer) return;
+    this.bootTime = this.now();
+    const tick = () => this.sweep().catch(e => this.log.error?.(`[auto-deploy] sweep failed: ${e.safe ? e.message : 'unexpected error'}`));
+    tick();
+    this.timer = setInterval(tick, this.cfg.sweepSeconds * 1000);
+    this.timer.unref?.();
+  }
+  stop() { clearInterval(this.timer); this.timer = null; }
+
+  async sweep() {
+    if (!this.enabled()) return;
+    this.bootTime ??= this.now();
+    const now = this.now();
+    for (const d of await this.store.openDeployments()) {
+      const project = await this.store.projectById(d.project_id);
+      if (!project || this.inFlight.has(d.project_id)) continue;
+      const expires = Date.parse(d.expires_at);
+      if (d.status === 'ACTIVE' && !d.warned_at && now >= expires - this.cfg.warnMinutes * 60e3 && now < expires) {
+        const { token } = await this.links.issue({ userId: project.user_id, projectId: project.id, action: 'destroy', binding: `plan:${d.plan_hash}` });
+        await this.notifyOwner(project, 'ttl-warning', `ttl-warning:${d.id}`, templates.ttlWarning({ project, expiresAt: d.expires_at, destroyLink: this.cloudUrl(project.id, token) }));
+        await this.store.updateDeployment(d.id, { warned_at: new Date(now).toISOString() });
+      }
+      if (d.status === 'DEPLOYING') { await this.resumeDeploying(project, d); continue; }
+      if ((d.status === 'ACTIVE' && now >= expires) || d.status === 'DESTROYING') {
+        // Expired, or a destroy interrupted by a restart: destroy again (idempotent).
+        await this.destroy(project, { by: d.status === 'DESTROYING' && d.destroy_reason && d.destroy_reason !== 'recovery' ? d.destroy_reason : 'ttl' }).catch(() => {});
+      }
+    }
+    await this.checkIdle(now);
+  }
+
+  // A DEPLOYING row with no job in this process means the backend restarted during a deployment.
+  async resumeDeploying(project, d) {
+    const engineState = (await this.engine.get(project.id)).status;
+    if (engineState === 'APPLIED') {
+      await this.store.updateDeployment(d.id, { status: 'ACTIVE', applied_at: new Date(this.now()).toISOString() });
+      await this.audit(project.id, { action: 'auto-resume', result: 'ACTIVE' });
+    } else if (engineState === 'NEEDS_OPERATOR_REVIEW') {
+      await this.applyFailed(project, d.id, fail('apply was interrupted (backend restart)'));
+    } else if (!['APPLYING', 'DESTROYING'].includes(engineState)) {
+      await this.store.updateDeployment(d.id, { status: 'REFUSED', last_error: 'interrupted by a backend restart before anything was applied; confirm again' });
+    }
+  }
+
+  // (e) admin cost warning: the shared environment is reachable but has had no open project deployment for 2 hours.
+  async checkIdle(now) {
+    if (!this.cfg.adminEmails.length || (await this.store.openDeployments()).length) return;
+    const since = Math.max(this.bootTime, Date.parse((await this.store.lastClosedAt()) || 0) || 0);
+    if (now - since < this.cfg.idleAdminHours * 3600e3) return;
+    if (!(await this.kube.reachable().catch(() => false))) return;
+    const idleSince = new Date(since).toISOString();
+    await this.notifyAdmins('admin-idle', `idle:${idleSince}`, templates.adminIdle({ idleSince, hours: this.cfg.idleAdminHours }));
   }
 
   // Promote the image of the latest run that passed every gate, if that image is still present locally.

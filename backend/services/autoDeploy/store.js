@@ -23,6 +23,8 @@ class MemoryStore {
   // ---- deployments ----
   async currentDeployment(projectId) { return [...this.deployments].filter(d => d.project_id === projectId).sort((a, b) => b.id - a.id)[0] || null; }
   async deploymentById(id) { const d = this.deployments.find(x => x.id === id); return d ? { ...d } : null; }
+  async openDeployments() { return this.deployments.filter(d => OPEN.includes(d.status)).map(d => ({ ...d })); }
+  async lastClosedAt() { const t = this.deployments.filter(d => !OPEN.includes(d.status)).map(d => d.updated_at).sort().pop(); return t || null; }
   async createDeployment({ projectId, userId, architecture, sourceExecutionId, expiresAt, maxActive, maxPerUser }) {
     const open = this.deployments.filter(d => OPEN.includes(d.status));
     const refusal = limitRefusal({ project: open.filter(d => d.project_id === projectId).length, all: open.length, user: open.filter(d => d.user_id === userId).length }, { maxActive, maxPerUser });
@@ -77,6 +79,8 @@ class PgStore {
   }
   async currentDeployment(projectId) { return (await this.pool.query('SELECT * FROM auto_deployments WHERE project_id=$1 ORDER BY id DESC LIMIT 1', [projectId])).rows[0] || null; }
   async deploymentById(id) { return (await this.pool.query('SELECT * FROM auto_deployments WHERE id=$1', [id])).rows[0] || null; }
+  async openDeployments() { return (await this.pool.query('SELECT * FROM auto_deployments WHERE status = ANY($1) ORDER BY expires_at', [OPEN])).rows; }
+  async lastClosedAt() { return (await this.pool.query('SELECT max(updated_at) AS t FROM auto_deployments WHERE NOT (status = ANY($1))', [OPEN])).rows[0]?.t || null; }
   // Limits are checked and the row inserted under one transaction-scoped advisory lock, so two confirmations cannot
   // both pass the "one active deployment" check.
   async createDeployment({ projectId, userId, architecture, sourceExecutionId, expiresAt, maxActive, maxPerUser }) {

@@ -294,6 +294,8 @@ const boot = async () => {
   app.listen(port, () => {
     console.log(`CloudSentinel API listening on http://localhost:${port}`);
     console.log(`Health check: http://localhost:${port}/api/health`);
+    // Auto-deploy timers (auto-destroy, 30-minute warning, idle-environment notice) are re-armed from the database.
+    if (require("./services/autoDeploy/config").config().enabled) require("./services/autoDeploy").instance().start();
     const { logEvent, recentEvents } = require("./services/securityLog");
     // Keep the image-scan Trivy DB warm so the Deploy stage never downloads it mid-run (TRIVY_DB_WARM=off disables).
     require("./services/trivyDb").startWarmer({ log: (e) => logEvent(e) });

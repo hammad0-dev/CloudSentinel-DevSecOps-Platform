@@ -325,7 +325,10 @@ class WorkloadInfrastructure {
       const env = this.baseEnv(), logs = [];
       try {
         const secrets = await this.credentials(env, data.job.root);
-        await this.step(logs, 'destroy-plan', ['plan', '-destroy', '-input=false', '-no-color', '-lock=true', '-out=destroy.tfplan'], { cwd: data.job.root, env, secrets });
+        // A previous destroy plan is read-only (0400) and Terraform cannot overwrite it; it is replaced by this plan
+        // (its approval, if any, no longer matches the new hash, so it can never be used for it).
+        await fs.rm(path.join(data.job.root, 'destroy.tfplan'), { force: true });
+        await this.step(logs, 'destroy-plan',['plan', '-destroy', '-input=false', '-no-color', '-lock=true', '-out=destroy.tfplan'], { cwd: data.job.root, env, secrets });
         const shown = await this.step(logs, 'show', ['show', '-json', 'destroy.tfplan'], { cwd: data.job.root, env, secrets });
         const summary = W.inspectDestroyPlan(JSON.parse(shown.stdout), { projectId: project.id, addresses });
         const file = path.join(data.job.root, 'destroy.tfplan');

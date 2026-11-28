@@ -86,17 +86,21 @@ function setup({ env = {}, engine = fakeEngine(), kube = fakeKube(), executions,
   });
   const transport = { kind: 'mock', sent: [], sendMail: async m => { transport.sent.push(m); } };
   const promotes = [];
-  const service = new AutoDeploy({
-    config: cfg, store, engine, kube, now: clock.now, log: { error() {} },
-    mailer: new Mailer({ config: cfg, store, transport, now: clock.now }),
-    links: new Links({ store, key: linkKey({ JWT_SECRET: 'unit-test-secret-0123456789abcdef' }), now: clock.now }),
-    images: { localId: async ref => (imagePresent && ref ? IMAGE : null) },
-    promote: async ({ project, run, localImageId }) => { promotes.push({ projectId: project.id, executionId: run.id, localImageId }); return { status: 'PROMOTED' }; },
-    background: fn => { service.lastJob = fn(); },
-  });
-  return { service, store, engine, kube, transport, clock, promotes, cfg, project: id => store.projectById(id) };
+  // A new instance over the same database, engine state and cluster = a backend restart.
+  const make = () => {
+    const s = new AutoDeploy({
+      config: cfg, store, engine, kube, now: clock.now, log: { error() {} },
+      mailer: new Mailer({ config: cfg, store, transport, now: clock.now }),
+      links: new Links({ store, key: linkKey({ JWT_SECRET: 'unit-test-secret-0123456789abcdef' }), now: clock.now }),
+      images: { localId: async ref => (imagePresent && ref ? IMAGE : null) },
+      promote: async ({ project, run, localImageId }) => { promotes.push({ projectId: project.id, executionId: run.id, localImageId }); return { status: 'PROMOTED' }; },
+      background: fn => { s.lastJob = fn(); },
+    });
+    return s;
+  };
+  return { service: make(), restart: make, store, engine, kube, transport, clock, promotes, cfg, project: id => store.projectById(id) };
 }
 // Wait for the background deployment started by confirm().
-async function settle(service, projectId = 29) { const job = service.inFlight.get(projectId); if (job) await job; if (service.lastJob) await service.lastJob; }
+async function settle(service, projectId = 29) { const job = service.inFlight.get(projectId); if (job) await job.promise.catch(() => {}); if (service.lastJob) await service.lastJob.catch(() => {}); }
 
 module.exports = { setup, settle, fakeEngine, fakeKube, sentTo, HASH, DESTROY_HASH, COMMIT, IMAGE, PASSED_STAGES, SUMMARY, CLASSIFICATION };
