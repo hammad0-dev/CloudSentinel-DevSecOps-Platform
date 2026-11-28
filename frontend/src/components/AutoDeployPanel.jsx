@@ -1,0 +1,100 @@
+import { useEffect, useState } from 'react';
+import api from '../lib/api';
+import { countdown, bothZones, linkFromSearch, withoutLink } from '../utils/autoDeploy';
+
+// Auto deploy (docs/auto-deploy.md): confirm the architecture once, then deployment is automatic; destroy at any
+// time. Renders nothing when the backend has auto deploy disabled (every /auto-deploy route answers 404).
+// Also handles emailed links (/cloud?project=<id>&link=<token>): opening one only shows what it would do; the action
+// runs after the signed-in owner presses the button (POST).
+const btn = 'border border-slate-600 rounded p-2 disabled:opacity-50';
+const OPEN = ['DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROY_FAILED'];
+const errorOf = (e, fallback) => e.response?.data?.error || fallback;
+
+function Dialog({ title, children, confirmLabel, danger, busy, onConfirm, onCancel }) {
+  return <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <div className="card p-5 max-w-lg w-full space-y-3 bg-[#0b1220] border border-[#1e2d4a]">
+      <h4 className="font-bold">{title}</h4>
+      <div className="text-sm space-y-2">{children}</div>
+      <div className="flex gap-3 justify-end">
+        <button className={btn} disabled={busy} onClick={onCancel}>Cancel</button>
+        <button className={`${btn} ${danger ? 'border-red-500 text-red-300' : 'border-emerald-500 text-emerald-300'}`} disabled={busy} onClick={onConfirm}>{busy ? 'Working…' : confirmLabel}</button>
+      </div>
+    </div>
+  </div>;
+}
+
+export default function AutoDeployPanel({ projectId }) {
+  const [state, setState] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [dialog, setDialog] = useState(null), [link, setLink] = useState(null), [now, setNow] = useState(Date.now());
+
+  // Emailed link: read once, remove the token from the address bar, describe it (no action).
+  useEffect(() => {
+    const found = linkFromSearch(window.location.search);
+    if (!found) return;
+    window.history.replaceState(null, '', `${window.location.pathname}${withoutLink(window.location.search)}`);
+    api.post('/auto-deploy/links/describe', { token: found.token })
+      .then(r => setLink({ token: found.token, ...r.data }))
+      .catch(e => { if (e.response?.status !== 404 || e.response?.data?.error !== 'Auto deploy is disabled') setError(errorOf(e, 'This link cannot be used')); });
+  }, []);
+
+  const load = () => {
+    if (!projectId) { setState(null); return Promise.resolve(); }
+    return api.get(`/auto-deploy/${projectId}/status`).then(r => setState(r.data)).catch(e => setState(e.response?.status === 404 ? { hidden: true } : { failed: errorOf(e, 'Auto deploy status unavailable') }));
+  };
+  useEffect(() => { setState(null); setError(''); load(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
+  useEffect(() => { // refresh while something is in progress
+    if (!['DEPLOYING', 'DESTROYING'].includes(state?.deployment?.status)) return undefined;
+    const t = setInterval(load, 10000); return () => clearInterval(t);
+  }, [state?.deployment?.status, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function run(request, done) {
+    setBusy(true); setError('');
+    try { await request(); setDialog(null); done?.(); await load(); }
+    catch (e) { setError(errorOf(e, 'Operation unavailable; nothing was changed')); }
+    finally { setBusy(false); }
+  }
+  const confirm = () => run(() => api.post(`/auto-deploy/${projectId}/confirm`, {}, { timeout: 120000 }));
+  const destroy = () => run(() => api.post(`/auto-deploy/${projectId}/destroy`, {}, { timeout: 1800000 }));
+  const useLink = () => run(() => api.post('/auto-deploy/links/use', { token: link.token }, { timeout: 1800000 }), () => setLink(null));
+
+  const linkDialog = link && <Dialog title={link.action === 'destroy' ? `Destroy the deployment of project #${link.projectId}?` : `Confirm the architecture of project #${link.projectId}?`}
+    confirmLabel={link.action === 'destroy' ? 'Destroy my deployment' : 'Confirm and deploy'} danger={link.action === 'destroy'} busy={busy}
+    onConfirm={useLink} onCancel={() => setLink(null)}>
+    <p>{link.action === 'destroy' ? 'The app, its load balancer and the project infrastructure (registry, IAM role, log group, secret) are removed. The shared cluster is not affected.' : 'CloudSentinel will plan, check and apply the project infrastructure and deploy the app automatically, then destroy it when the timer expires.'}</p>
+    <p className="text-slate-400">This link works once and expires {bothZones(link.expiresAt)}.</p>
+  </Dialog>;
+
+  if (!projectId || !state || state.hidden) return linkDialog || null;
+  if (state.failed) return <section className="card p-5"><h3 className="font-bold">Auto deploy</h3><p role="alert">{state.failed}</p>{linkDialog}</section>;
+
+  const d = state.deployment, open = d && OPEN.includes(d.status), run_ = state.latestRun;
+  const canConfirm = state.autoMode && run_?.gatesPassed && !open && state.operatorReady && state.costCapSet;
+  return <section className="card p-5 space-y-3">
+    <h3 className="font-bold">Auto deploy</h3>
+    {!state.autoMode && <p className="text-sm text-slate-400">Off for this project. It needs Promote target "eks" with approval "auto_after_gates".</p>}
+    <p>Latest pipeline run: {run_ ? `#${run_.id} ${run_.status} • ${run_.gatesPassed ? 'all gates passed' : `not deployable: ${run_.reason}`}` : 'none yet'}</p>
+    {!state.operatorReady && <p className="text-amber-300 text-sm">Automatic deployment is disabled by the operator.</p>}
+    {!state.costCapSet && <p className="text-amber-300 text-sm">No cost cap is configured; automatic deployment is refused.</p>}
+    {d && <div className="space-y-1">
+      <p>Deployment: <strong>{d.status}</strong>{d.architecture ? ` • ${d.architecture}` : ''}{d.estimatedHourlyCost !== null ? ` • about USD ${d.estimatedHourlyCost.toFixed(3)} per hour` : ''}</p>
+      {open && d.expiresAt && <p>Auto-destroy: {bothZones(d.expiresAt)} ({countdown(d.expiresAt, now)})</p>}
+      {d.destroyedAt && <p className="text-sm text-slate-400">Destroyed {bothZones(d.destroyedAt)}</p>}
+      {d.error && <p className="text-amber-300 text-sm">{d.error}</p>}
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    <div className="flex flex-wrap gap-3">
+      {canConfirm && <button className={btn} disabled={busy} onClick={() => setDialog('confirm')}>Confirm architecture and deploy</button>}
+      {open && d.status !== 'DEPLOYING' && <button className={`${btn} border-red-500 text-red-300`} disabled={busy || d.status === 'DESTROYING'} onClick={() => setDialog('destroy')}>Destroy my deployment</button>}
+    </div>
+    <p className="text-sm text-slate-400">Deployments are destroyed automatically after {state.ttlHours} hours. You get an email 30 minutes before.</p>
+    {dialog === 'confirm' && <Dialog title="Confirm the architecture and deploy?" confirmLabel="Confirm and deploy" busy={busy} onConfirm={confirm} onCancel={() => setDialog(null)}>
+      <p>The detected architecture is confirmed and the deployment starts automatically: plan, checks, apply, then the app is rolled out from the latest passing run.</p>
+      <p>It is destroyed automatically after {state.ttlHours} hours; you can destroy it earlier at any time.</p>
+    </Dialog>}
+    {dialog === 'destroy' && <Dialog title="Destroy my deployment?" confirmLabel="Destroy my deployment" danger busy={busy} onConfirm={destroy} onCancel={() => setDialog(null)}>
+      <p>The app, its load balancer and the project infrastructure are removed. The shared cluster is not affected. This cannot be undone; you can deploy again later.</p>
+    </Dialog>}
+    {linkDialog}
+  </section>;
+}
