@@ -142,7 +142,7 @@ async function promote(ctx, deps) {
   let pushed = false;
   try {
     const existing = await deps.registry.describe(repoUrl, tag);
-    if (existing.exists && existing.configDigest === image.localImageId) { step('push', 'SKIPPED', 'tag already holds this exact image'); }
+    if (holdsImage(existing, image.localImageId)) { step('push', 'SKIPPED', 'tag already holds this exact image'); }
     else if (existing.exists) {
       const running = await deps.kube.deployedImage(ns, name).catch(() => null);
       if (running === ref) {
@@ -279,6 +279,10 @@ function httpStatus(url) {
   });
 }
 
+// A registry tag holds the staging image when the local image ID equals either the tag's own digest (containerd image
+// store: the ID is the index/manifest digest) or the manifest's config digest (classic store: the ID is the config).
+const holdsImage = (d, localImageId) => !!(d && d.exists && localImageId && (d.imageDigest === localImageId || d.configDigest === localImageId));
+
 // ECR with the scoped profile. Tag immutability is checked here AND enforced by the repository (IMMUTABLE).
 function ecrAdapter(cfg, { run = exec, aws = process.env.INFRA_AWS_BIN || path.join(os.homedir(), '.local/bin/aws'), docker = process.env.PROMOTE_DOCKER_BIN || 'docker' } = {}) {
   const awsEnv = toolEnv({ AWS_PROFILE: cfg.profile, AWS_REGION: cfg.region, AWS_DEFAULT_REGION: cfg.region, AWS_EC2_METADATA_DISABLED: 'true' });
@@ -291,7 +295,10 @@ function ecrAdapter(cfg, { run = exec, aws = process.env.INFRA_AWS_BIN || path.j
     const img = (out.images || [])[0];
     if (!img) { if ((out.failures || []).every(f => f.failureCode === 'ImageTagDoesNotMatchDigest' || f.failureCode === 'ImageNotFound')) return { exists: false }; throw promoteError('registry lookup failed', 'AWS'); }
     let digest = null; try { digest = JSON.parse(img.imageManifest).config?.digest || null; } catch { /* unknown manifest */ }
-    return { exists: true, configDigest: digest };
+    // imageDigest is the tag's own digest: with Docker's containerd image store the local image ID is that digest
+    // (an OCI index), not the config digest, which an index does not have.
+    const imageDigest = /^sha256:[a-f0-9]{64}$/.test(img.imageId?.imageDigest || '') ? img.imageId.imageDigest : null;
+    return { exists: true, configDigest: digest, imageDigest };
   }
   async function push(localImageId, ref) {
     const dockerConfig = await fs.mkdtemp(path.join(os.tmpdir(), 'cs-promote-docker-'));
@@ -308,7 +315,7 @@ function ecrAdapter(cfg, { run = exec, aws = process.env.INFRA_AWS_BIN || path.j
       const p = await run(docker, ['push', ref], { env: dEnv, timeout: 15 * 60 * 1000 });
       if (p.code !== 0) throw promoteError(/already exists|immutable/i.test(p.stderr) ? 'tag already exists (immutable)' : `docker push failed: ${tail(p.stderr)}`, /already exists|immutable/i.test(p.stderr) ? 'TAG_EXISTS' : 'DOCKER');
       const check = await describe(ref.slice(0, ref.lastIndexOf(':')), ref.slice(ref.lastIndexOf(':') + 1));
-      if (!check.exists || check.configDigest !== localImageId) throw promoteError('pushed tag does not hold the staging image', 'DOCKER');
+      if (!holdsImage(check, localImageId)) throw promoteError('pushed tag does not hold the staging image', 'DOCKER');
     } finally {
       await run(docker, ['logout', cfg.registry], { env: dEnv, timeout: 20000 }).catch(() => {});
       await fs.rm(dockerConfig, { recursive: true, force: true });
@@ -346,4 +353,4 @@ async function runForPipeline({ pool, projectId, executionId, userId, stagesComp
   return result;
 }
 
-module.exports = { promote, runForPipeline, settingsFrom, targetConfig, requiredStages, kubeAdapter, ecrAdapter, exec, STATUS, SUCCESS, loadSettings };
+module.exports = { holdsImage, promote, runForPipeline, settingsFrom, targetConfig, requiredStages, kubeAdapter, ecrAdapter, exec, STATUS, SUCCESS, loadSettings };
