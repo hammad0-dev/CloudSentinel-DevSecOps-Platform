@@ -211,6 +211,13 @@ class AutoDeploy {
     return this.engine.destroy(project, principal);
   }
 
+  // The binding of destroy links: the hash of the plan that is applied now.
+  async currentPlanHash(projectId) {
+    const dep = await this.store.currentDeployment(projectId);
+    if (dep && OPEN.includes(dep.status) && dep.plan_hash) return dep.plan_hash;
+    return (await this.engine.get(projectId)).applied?.planHash || 'none';
+  }
+
   // ---- destroy (owner, admin, auto-destroy timer) -------------------------------------------------------------
   // Order: project Services (wait until their load balancers are gone) -> project namespace -> engine destroy.
   // Idempotent: a project with nothing left returns DESTROYED without doing anything; a running destroy is joined.

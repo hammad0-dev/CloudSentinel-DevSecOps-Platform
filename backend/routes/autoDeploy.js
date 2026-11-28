@@ -3,6 +3,7 @@
 // every route answers 404 and does nothing. Link tokens travel in POST bodies only (never in a URL the backend logs).
 //   GET  /api/auto-deploy/:projectId/status     owner (or admin): eligibility, timer, deployment state
 //   POST /api/auto-deploy/:projectId/confirm    owner: confirm the detected architecture -> automatic deployment
+//   POST /api/auto-deploy/:projectId/destroy    owner (own project only) or admin (any project): destroy the deployment
 //   POST /api/auto-deploy/links/describe        {token}: what an emailed link would do (never performs it)
 //   POST /api/auto-deploy/links/use             {token}: perform the link's action (same signed-in user only)
 const router = require('express').Router();
@@ -47,7 +48,18 @@ router.post('/links/use', handle(async req => {
   const project = await s.store.projectById(d.projectId);
   if (!project || project.user_id !== req.user.id) throw Object.assign(new Error('Project not found'), { safe: true, status: 404 });
   if (d.action === 'confirm') return s.confirm(project, req.user.id, { token: req.body.token });
+  if (d.action === 'destroy') {
+    await s.links.consume(req.body.token, req.user.id, { action: 'destroy', projectId: project.id, currentBinding: `plan:${await s.currentPlanHash(project.id)}` });
+    return s.destroy(project, { by: 'owner', actorId: req.user.id });
+  }
   throw Object.assign(new Error('Unsupported link'), { safe: true, status: 400 });
+}));
+// Owner destroys their own project's deployment; an administrator may destroy any project's. Another user's project
+// answers 404 and nothing is destroyed. Only project-scoped resources exist behind this route (namespace
+// cloudsentinel-p-<id> and the project's engine state); the shared cluster and platform have no destroy route.
+router.post('/:projectId/destroy', handle(async req => {
+  const project = await projectFor(req, { allowAdmin: true });
+  return service().destroy(project, { by: project.user_id === req.user.id ? 'owner' : 'admin', actorId: req.user.id });
 }));
 router.get('/:projectId/status', handle(async req => service().status(await projectFor(req, { allowAdmin: true }))));
 router.post('/:projectId/confirm', handle(async req => service().confirm(await projectFor(req, { allowAdmin: false }), req.user.id, { architecture: typeof req.body?.architecture === 'string' ? req.body.architecture : undefined })));
