@@ -251,10 +251,29 @@ rm ~/.cloudsentinel/infrastructure/eks-workloads/KILL_SWITCH
 curl -s -X POST "${H[@]}" $API/approve -d "{\"hash\":\"<plan sha256>\"}" | jq .status
 curl -s -X POST "${H[@]}" $API/apply    | jq '{status, outputs: (.outputs|keys)}'      # APPLIED
 touch ~/.cloudsentinel/infrastructure/eks-workloads/KILL_SWITCH
-k8s/rbac/project-roles.sh cloudsentinel-p-29 | kubectl --context eks-cloudsentinel apply -f -
 ```
 
 The approval is single use; a second approve of the same hash is refused (worth recording).
+
+**RBAC needs the namespace first.** The engine apply creates only AWS resources; the namespace
+`cloudsentinel-p-29` is created by Promote, so `project-roles.sh` right after the apply fails with
+`namespaces "cloudsentinel-p-29" not found`. Create the namespace with the same object Promote applies
+(`backend/services/eksManifests.js`; Promote's own `kubectl apply` then leaves it unchanged), then apply RBAC:
+
+```bash
+cat <<'Y' | kubectl --context eks-cloudsentinel apply -f -
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloudsentinel-p-29
+  labels:
+    owner: project-29
+    managed-by: cloudsentinel
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+Y
+k8s/rbac/project-roles.sh cloudsentinel-p-29 | kubectl --context eks-cloudsentinel apply -f -
+```
 
 ### 5.5 Pipeline with promote
 
@@ -292,7 +311,7 @@ Secret data (`-o yaml` or `-o json` on a Secret, or `describe` of the ESO-manage
 | Kyverno enforcement (negative) | `$K -n cloudsentinel-p-29 run root-test --image=nginx:1.27 --dry-run=server` | denied (Pod Security / registry and non-root policies); nothing created |
 | RBAC | `for v in "create deployments" "create secrets" "create externalsecrets.external-secrets.io"; do $K auth can-i $v -n cloudsentinel-p-29 --as=system:serviceaccount:cloudsentinel-p-29:cs-deployer; done`; same with `cs-viewer` and `get pods` | deployer: yes, no, no; viewer: get pods yes, create anything no |
 | Secrets (Module 9) | `$K get clustersecretstore`; `$K -n cloudsentinel-p-29 get externalsecret,secret`; `aws secretsmanager describe-secret --secret-id cloudsentinel/p-29/app --profile cloudsentinel-dev --query '{Name:Name,Versions:VersionIdsToStages}'` | store Ready. **Project 29 declares no secret env vars, so the manifests contain no ExternalSecret and nothing is injected**; the Secrets Manager secret exists without a value. The runtime-injection and rotation evidence stays the 9102 evidence (`docs/evidence/eks/stage6/12-...`) |
-| Grafana | `$K -n monitoring port-forward svc/kps-grafana 3001:80`, then http://localhost:3001, user `admin`, password read into your own shell with the command in `k8s/eks/monitoring-install.sh` (do not print it) | dashboards for namespace `cloudsentinel-p-29`; Loki logs `{namespace="cloudsentinel-p-29"}` |
+| Grafana | `GRAFANA_PW=$(kubectl --context eks-cloudsentinel -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' \| base64 -d)` in your own shell (do not print it; the copy in `k8s/eks/monitoring-install.sh` has no `--context` and would read minikube), then `$K -n monitoring port-forward svc/kps-grafana 3001:80`, http://localhost:3001, user `admin`. Pods: dashboard "Kubernetes / Compute Resources / Namespace (Pods)" with `var-namespace=cloudsentinel-p-29` | both `p29-app` pods with CPU and memory. Loki `{namespace="cloudsentinel-p-29"}` shows **no data**: the test app writes nothing to stdout or stderr (not even for `/health`), so there is nothing to ship. Alloy does tail the pods (its log shows "tailer running" for both); prove the log path with `{namespace="kyverno"}` |
 | Alarm path | CloudWatch alarm `cloudsentinel-unauthorized-api-calls` state OK; SNS subscription confirmed | |
 | Service | `$K -n cloudsentinel-p-29 get svc p29-app -o wide` | public NLB: type `LoadBalancer` with an `EXTERNAL-IP` hostname within about 3 min. Internal only: `ClusterIP` |
 | Public URL (only with the NLB) | `aws elbv2 describe-load-balancers --profile cloudsentinel-admin --region ap-south-1 --query 'LoadBalancers[].{scheme:Scheme,state:State.Code,type:Type}'`; `curl -s -o /dev/null -w '%{http_code}\n' http://<external hostname>/health` | 1 `internet-facing` `network`, `active`; 200 (DNS can take a few minutes) |
