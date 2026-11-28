@@ -10,3 +10,17 @@ CREATE TABLE IF NOT EXISTS auto_deploy_notifications (
   sent_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS auto_deploy_notifications_rate ON auto_deploy_notifications (recipient_key, created_at);
+
+-- Single-use action links (confirm architecture / destroy deployment). Only SHA-256(token) is stored.
+CREATE TABLE IF NOT EXISTS auto_deploy_links (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('confirm', 'destroy')),
+  binding_hash TEXT NOT NULL CHECK (binding_hash ~ '^[a-f0-9]{64}$'),
+  token_hash TEXT UNIQUE CHECK (token_hash IS NULL OR token_hash ~ '^[a-f0-9]{64}$'),
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS auto_deploy_links_project ON auto_deploy_links (project_id, action);
