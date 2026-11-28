@@ -17,6 +17,8 @@ const { namespaceFor } = require('./kube');
 
 const fail = (message, status = 409) => Object.assign(new Error(message), { safe: true, status });
 const OPEN = ['DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROY_FAILED'];
+// Engine states in which a fresh analysis cannot discard anything (no plan awaiting approval, no infrastructure).
+const ANALYZABLE = ['NOT_STARTED', 'ANALYZED', 'CONFIRMED', 'MANUAL_REVIEW', 'STATIC_SITE', 'DESTROYED', undefined];
 const principalFor = ownerId => `auto-deploy:user-${ownerId}`;
 const stagesOf = execution => String(execution?.stages_completed || '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -97,7 +99,7 @@ class AutoDeploy {
   // run while the engine holds a plan or infrastructure (so an administrator's manual plan is never overwritten).
   async requestConfirmation(project, execution) {
     const current = await this.engine.get(project.id);
-    if (!['NOT_STARTED', 'ANALYZED', 'CONFIRMED', 'MANUAL_REVIEW', 'STATIC_SITE', 'DESTROYED', undefined].includes(current.status)) return { notified: 'status', skipped: `engine is ${current.status}` };
+    if (!ANALYZABLE.includes(current.status)) return { notified: 'status', skipped: `engine is ${current.status}` };
     const data = await this.engine.analyze(project, principalFor(project.user_id));
     if (data.classification?.result !== 'CONTAINER') return { notified: 'status', skipped: 'not a container project' };
     const architecture = data.classification.architecture;
@@ -126,6 +128,9 @@ class AutoDeploy {
     if (open && OPEN.includes(open.status)) throw fail(`This project already has a deployment (${open.status}); destroy it first`);
 
     const principal = principalFor(project.user_id);
+    // Never overwrite a plan or infrastructure that the administrator manages through the manual path.
+    const engineState = (await this.engine.get(project.id)).status;
+    if (!ANALYZABLE.includes(engineState)) throw fail(`The project infrastructure is ${engineState} (managed manually); auto deploy is available again once it is destroyed`);
     let data = await this.engine.analyze(project, principal);
     if (data.classification?.result !== 'CONTAINER') throw fail('This repository needs a manual architecture review; auto deploy supports container projects only');
     const architecture = chosen || data.classification.architecture;

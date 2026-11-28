@@ -36,7 +36,7 @@ function config(env = process.env) {
     mail: {
       smtp, smtpReady,
       from: env.EMAIL_FROM || env.SMTP_FROM || smtp.user || 'CloudSentinel <no-reply@localhost>',
-      outboxDir: env.EMAIL_OUTBOX_DIR || path.join(os.homedir(), '.cloudsentinel', 'mail-outbox'),
+      outboxDir: env.EMAIL_OUTBOX_DIR ? env.EMAIL_OUTBOX_DIR.replace(/^~(?=\/|$)/, os.homedir()) : path.join(os.homedir(), '.cloudsentinel', 'mail-outbox'),
       perRecipientPerHour: int(env.EMAIL_RATE_PER_HOUR, 20, 1, 500),
     },
   };

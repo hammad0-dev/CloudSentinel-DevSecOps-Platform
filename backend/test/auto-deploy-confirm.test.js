@@ -139,3 +139,14 @@ test('Promote stage: with auto deploy on and no infrastructure it waits for the 
   assert.notEqual(off.reason, on.reason, 'flag off takes the existing auto_after_gates path');
   assert.ok(engine.calls.some(c => c.name === 'analyze'), 'existing path analyzes and plans by itself');
 });
+
+test('confirm never overwrites a plan or infrastructure the administrator manages manually', async () => {
+  for (const state of ['AWAITING_APPROVAL', 'APPLIED', 'NEEDS_OPERATOR_REVIEW', 'AWAITING_DESTROY_APPROVAL']) {
+    const f = setup();
+    f.engine.data[29] = { projectId: 29, status: state };
+    await assert.rejects(f.service.confirm(await f.project(29), 3, {}), new RegExp(`infrastructure is ${state} \\(managed manually\\)`));
+    assert.equal(f.engine.calls.length, 0, `${state}: nothing analyzed or planned`);
+    assert.equal((await f.service.onPipelineFinished({ projectId: 29, executionId: 126 })).skipped, `engine is ${state}`);
+    assert.equal(f.engine.calls.length, 0);
+  }
+});

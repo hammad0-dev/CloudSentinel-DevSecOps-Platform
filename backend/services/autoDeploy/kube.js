@@ -7,6 +7,7 @@
 // Order: delete every Service in the namespace and wait (the AWS load-balancer cleanup finalizer keeps a LoadBalancer
 // Service until its load balancer is deleted, so a finished delete means the load balancer is gone), check that no
 // Service is left, then delete the namespace (Deployment, pods, RBAC). No AWS API is called here.
+const os = require('node:os');
 const { exec } = require('../promoteStage');
 
 const namespaceFor = projectId => {
@@ -18,7 +19,9 @@ const NS = /^cloudsentinel-p-[1-9][0-9]*$/;
 function kubeDestroyAdapter({ context, run = exec, kubectl = process.env.PROMOTE_KUBECTL_BIN || 'kubectl', timeoutSeconds = 600 } = {}) {
   const k = (args, timeout = 60000) => {
     if (!/^[A-Za-z0-9._@:-]{1,100}$/.test(context || '')) return Promise.resolve({ code: 1, stdout: '', stderr: 'kube context not configured' });
-    return run(kubectl, ['--context', context, ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME }, timeout });
+    // EKS contexts authenticate through `aws eks get-token`, so the AWS CLI (~/.local/bin) and KUBECONFIG must be visible.
+    const env = { PATH: `${os.homedir()}/.local/bin:${process.env.PATH || '/usr/bin:/bin'}`, HOME: os.homedir(), ...(process.env.KUBECONFIG ? { KUBECONFIG: process.env.KUBECONFIG } : {}) };
+    return run(kubectl, ['--context', context, ...args], { env, timeout });
   };
   const guard = ns => { if (!NS.test(ns)) throw Object.assign(new Error('Only project namespaces can be removed'), { safe: true, status: 400 }); };
   return {
