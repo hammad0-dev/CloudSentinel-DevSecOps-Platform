@@ -1,0 +1,6 @@
+dast_scans [{"status":"COMPLETED","high":0,"medium":0,"low":0,"total_findings":1,"started_at":"2026-11-28T18:31:46.061Z","completed_at":"2026-11-28T18:31:46.196Z"}]
+dependency_scans [{"status":"COMPLETED","critical":0,"high":0,"medium":0,"low":1,"started_at":"2026-11-28T18:31:09.449Z","completed_at":"2026-11-28T18:31:13.970Z"}]
+deployment_history [{"status":"SUCCESS"}]
+iac_scans [{"status":"COMPLETED","critical":0,"high":0,"medium":0,"low":1,"total_findings":1,"started_at":"2026-11-28T18:31:14.001Z","completed_at":"2026-11-28T18:31:18.083Z"}]
+image_scans [{"status":"COMPLETED","critical":0,"high":0,"medium":7,"low":4,"started_at":"2026-11-28T18:31:20.960Z","completed_at":"2026-11-28T18:31:23.795Z"}]
+scan_history [{"status":"COMPLETED","critical":0,"high":0,"medium":0,"low":0,"total_issues":0,"started_at":"2026-11-28T18:31:01.173Z","completed_at":"2026-11-28T18:31:09.412Z"}]

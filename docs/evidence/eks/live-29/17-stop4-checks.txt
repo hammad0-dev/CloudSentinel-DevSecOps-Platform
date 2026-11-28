@@ -1,0 +1,58 @@
+checks at 23:18:29 PKT
+## nodes
+NAME                                          STATUS   ROLES    AGE     VERSION
+ip-10-40-14-29.ap-south-1.compute.internal    Ready    <none>   3h14m   v1.36.5-eks-9adbfea
+ip-10-40-18-210.ap-south-1.compute.internal   Ready    <none>   3h14m   v1.36.5-eks-9adbfea
+## p-29 namespace
+No resources found in cloudsentinel-p-29 namespace.
+## kyverno policies
+NAME                            AGE     READY
+disallow-latest-tag             3h10m   true
+disallow-privilege-escalation   3h10m   true
+disallow-privileged             3h10m   true
+require-labels                  3h10m   true
+require-resource-limits         3h10m   true
+require-run-as-non-root         3h10m   true
+restrict-image-registries       3h10m   true
+## kyverno negative
+Error from server (Forbidden): pods "root-test" is forbidden: violates PodSecurity "restricted:latest": allowPrivilegeEscalation != false (container "root-test" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container "root-test" must set securityContext.capabil
+## rbac
+cs-deployer create deployments: yes
+cs-deployer create secrets: no
+cs-deployer create externalsecrets.external-secrets.io: no
+cs-deployer get pods: yes
+cs-viewer create deployments: no
+cs-viewer create secrets: no
+cs-viewer create externalsecrets.external-secrets.io: no
+cs-viewer get pods: yes
+## monitoring
+alertmanager-kps-kube-prometheus-stack-alertmanager-0 2/2 Running
+alloy-6446468788-hgcxm 2/2 Running
+kps-grafana-58b559f778-q89ft 3/3 Running
+kps-kube-prometheus-stack-operator-8658967fd8-6gjmv 1/1 Running
+kps-kube-state-metrics-7464859bfd-kqjn7 1/1 Running
+kps-prometheus-node-exporter-4fj74 1/1 Running
+kps-prometheus-node-exporter-hkq5n 1/1 Running
+loki-0 2/2 Running
+loki-gateway-7ffffb67d8-npqnh 1/1 Running
+prometheus-kps-kube-prometheus-stack-prometheus-0 2/2 Running
+NAME          TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)   AGE
+kps-grafana   ClusterIP   172.20.88.28   <none>        80/TCP    3h8m
+## grafana health (port-forward)
+
+## load balancers
+0
+## alarm
+OK
+## engine audit
+{"at":"2026-11-28T17:34:08.521Z","action":"approve-apply","userId":3,"planHash":"457dcacd4aa312243132e023d898ae60895d41c047520e8594ce302bc9cc80bf"}
+{"at":"2026-11-28T17:34:11.457Z","action":"apply-start","userId":3,"planHash":"457dcacd4aa312243132e023d898ae60895d41c047520e8594ce302bc9cc80bf"}
+{"at":"2026-11-28T17:34:18.791Z","action":"apply-done","userId":3,"result":"APPLIED"}
+{"at":"2026-11-28T18:17:18.087Z","executionId":125,"by":"pipeline:execution-125","action":"promote-start","commit":"e97de3547abc70e520f5b22074810a12b8bd4549","image":"sha256:ebe33dc32a60f04fd03330175ea682565c086269169a613c5a59a55835f09b68"}
+{"at":"2026-11-28T18:17:39.302Z","executionId":125,"by":"pipeline:execution-125","action":"promote-push","tag":"e97de3547abc70e520f5b22074810a12b8bd4549","result":"FAILED","error":"pushed tag does not hold the staging image"}
+{"at":"2026-11-28T18:17:39.305Z","executionId":125,"by":"pipeline:execution-125","action":"promote-result","result":"FAILED","reason":"registry push failed: pushed tag does not hold the staging image","tag":"e97de3547abc70e520f5b22074810a12b8bd4549","approvedB
+grafana /api/health: {
+  "database": "ok",
+  "version": "13.3.1",
+  "commit": "da3aa3ff574e7dbbf808c66b6daa744defed0441"
+}

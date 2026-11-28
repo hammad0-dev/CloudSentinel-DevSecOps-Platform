@@ -1,0 +1,36 @@
+{
+ "status": "STAGE_FAILED",
+ "stages_completed": "SAST, Dependency, IaC, Deploy, DAST, Promote",
+ "failure_reason": "Promote to EKS failed: registry push failed: pushed tag does not hold the staging image",
+ "started_at": "2026-11-28T18:16:30.650Z",
+ "completed_at": "2026-11-28T18:17:39.320Z",
+ "source_commit": "e97de3547abc70e520f5b22074810a12b8bd4549",
+ "promote_result": {
+  "tag": "e97de3547abc70e520f5b22074810a12b8bd4549",
+  "image": "<account-id>.dkr.ecr.ap-south-1.amazonaws.com/cloudsentinel/p-29-app:e97de3547abc70e520f5b22074810a12b8bd4549",
+  "stage": "Promote",
+  "steps": [
+   {
+    "at": "2026-11-28T18:17:18.090Z",
+    "name": "infrastructure",
+    "detail": "already applied",
+    "outcome": "APPLIED"
+   },
+   {
+    "at": "2026-11-28T18:17:19.456Z",
+    "name": "cluster",
+    "detail": "eks-cloudsentinel",
+    "outcome": "REACHABLE"
+   }
+  ],
+  "reason": "registry push failed: pushed tag does not hold the staging image",
+  "status": "FAILED",
+  "target": "eks",
+  "approval": "manual",
+  "component": "app",
+  "namespace": "cloudsentinel-p-29",
+  "startedAt": "2026-11-28T18:17:18.086Z",
+  "deployment": "p29-app",
+  "finishedAt": "2026-11-28T18:17:39.304Z"
+ }
+}

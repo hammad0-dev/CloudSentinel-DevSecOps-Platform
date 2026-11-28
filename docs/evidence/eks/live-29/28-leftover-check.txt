@@ -1,0 +1,22 @@
+leftover check 2026-11-29 00:33:48 PKT
+== ap-south-1
+EKS 0
+ELBv2 0  classic 0
+NAT 0  EIP 0
+EC2 0  EBS 0  ENI 0
+RDS 0  ECR 0
+secrets 0  log groups 0  alarms 0
+VPCs 10.0.0.0/16
+KMS aliases 0  SNS 0
+== us-east-1
+EKS 0
+ELBv2 0  classic 0
+NAT 0  EIP 0
+EC2 0  EBS 0  ENI 0
+RDS 0  ECR 0
+secrets 0  log groups 0  alarms 0
+VPCs 
+KMS aliases 0  SNS 0
+IAM OIDC providers 0
+IAM roles cloudsentinel*/eks* 0
+CloudTrail trails 0

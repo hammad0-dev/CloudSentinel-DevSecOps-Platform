@@ -1,0 +1,3 @@
+module.eks.aws_eks_cluster.this[0]: Modifying... [id=cloudsentinel-eks]
+module.eks.aws_eks_cluster.this[0]: Modifications complete after 1m16s [id=cloudsentinel-eks]
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.

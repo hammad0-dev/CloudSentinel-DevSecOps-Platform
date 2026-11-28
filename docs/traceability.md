@@ -157,3 +157,10 @@ marked **TBC** until they are confirmed against the SRS.
 | E2E (TBC) | - | Clean Node.js fixture that passes every stage | `test-fixtures/cloudsentinel-test-node-clean`, `scripts/e2e-smoke.js` (`node-clean`) | `docs/evidence/pipeline/run7-*`, `node-clean-precheck.txt` |
 
 Run: `cd backend && npm run test:ml`; services: `pytest services-ml/ml-sast/tests`, `pytest services-ml/ml-dast`.
+
+## EKS live test runbook (docs/eks-live-test-runbook)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 8 | FE-1, FE-3, FE-5 | Runbook for one live session: recreate the shared environment, engine plan/approve/apply for project 29, promote with `promote_target=eks` / `manual`, checks, ordered destroy (load balancer before the VPC) and leftover check; cost and hard stop; read-only pre-flight results | `docs/eks-live-test-runbook.md` | pre-flight table in the runbook (2026-11-28); no AWS resource created |
+| 8, 10, 11 | FE-3, FE-4, FE-5 | Live session 2026-11-28/29 for project 29: re-plan/apply (5 creates), API allowlist refresh, RBAC, execution 125 (Promote failed: push-verification bug, fixed in `fix/promote-index-digest`), execution 126 PROMOTED with public `/health` 200, section 6 checks, Loki diagnosis, ordered destroy (5 + 85 destroyed) and a clean leftover check in both regions. Runbook corrected: RBAC after the namespace exists, Grafana password command with `--context`, test app writes no logs | `docs/eks-live-test-runbook.md` | `docs/evidence/eks/live-29/09-*` to `28-*` |

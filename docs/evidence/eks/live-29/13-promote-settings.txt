@@ -1,0 +1,1 @@
+[{"id":29,"promote_target":"eks","promote_approval":"manual"}]

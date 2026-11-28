@@ -1,0 +1,82 @@
+destroy start 2026-11-29 00:15:14 PKT
+IP in allowed list: yes
+## step 1
+service "p29-app" deleted from cloudsentinel-p-29 namespace
+00:15:34 load balancers: 0
+namespace "cloudsentinel-p-29" deleted
+00:16:20 namespace deleted
+## step 4 00:17:15
+validatingpolicy.policies.kyverno.io "disallow-latest-tag" deleted
+validatingpolicy.policies.kyverno.io "disallow-privilege-escalation" deleted
+validatingpolicy.policies.kyverno.io "disallow-privileged" deleted
+validatingpolicy.policies.kyverno.io "require-labels" deleted
+validatingpolicy.policies.kyverno.io "require-resource-limits" deleted
+validatingpolicy.policies.kyverno.io "require-run-as-non-root" deleted
+validatingpolicy.policies.kyverno.io "restrict-image-registries" deleted
+NAME            	NAMESPACE       	REVISION	UPDATED                                	STATUS  	CHART                       	APP VERSION
+alloy           	monitoring      	1       	2026-11-28 20:11:14.007796133 +0500 PKT	deployed	alloy-1.14.4                	v1.21.3    
+external-secrets	external-secrets	1       	2026-11-28 20:05:44.844263799 +0500 PKT	deployed	external-secrets-2.14.0     	v2.14.0    
+kps             	monitoring      	1       	2026-11-28 20:09:51.916252505 +0500 PKT	deployed	kube-prometheus-stack-93.1.2	v0.95.2    
+kyverno         	kyverno         	1       	2026-11-28 20:06:44.784690361 +0500 PKT	deployed	kyverno-3.10.0              	v1.20.0    
+loki            	monitoring      	1       	2026-11-28 20:08:49.630027404 +0500 PKT	deployed	loki-7.5.0                  	3.6.16     
+release "alloy" uninstalled
+release "kps" uninstalled
+release "loki" uninstalled
+release "external-secrets" uninstalled
+These resources were kept due to the resource policy:
+[CustomResourceDefinition] policies.kyverno.io
+[CustomResourceDefinition] policyexceptions.kyverno.io
+[CustomResourceDefinition] cleanuppolicies.kyverno.io
+[CustomResourceDefinition] clustercleanuppolicies.kyverno.io
+[CustomResourceDefinition] clusterpolicies.kyverno.io
+[ConfigMap] kyverno
+
+release "kyverno" uninstalled
+## releases left
+NAME	NAMESPACE	REVISION	UPDATED	STATUS	CHART	APP VERSION
+## CRDs left from charts
+customresourcedefinition.apiextensions.k8s.io/alertmanagerconfigs.monitoring.coreos.com
+customresourcedefinition.apiextensions.k8s.io/alertmanagers.monitoring.coreos.com
+customresourcedefinition.apiextensions.k8s.io/cleanuppolicies.kyverno.io
+customresourcedefinition.apiextensions.k8s.io/clustercleanuppolicies.kyverno.io
+customresourcedefinition.apiextensions.k8s.io/clusterpolicies.kyverno.io
+customresourcedefinition.apiextensions.k8s.io/podlogs.monitoring.grafana.com
+customresourcedefinition.apiextensions.k8s.io/podmonitors.monitoring.coreos.com
+customresourcedefinition.apiextensions.k8s.io/policies.kyverno.io
+customresourcedefinition.apiextensions.k8s.io/policyexceptions.kyverno.io
+customresourcedefinition.apiextensions.k8s.io/probes.monitoring.coreos.com
+customresourcedefinition.apiextensions.k8s.io/prometheusagents.monitoring.coreos.com
+customresourcedefinition.apiextensions.k8s.io/prometheuses.monitoring.coreos.com
+customresourcedefinition.apiextensions.k8s.io/prometheusrules.monitoring.coreos.com
+customresourcedefinition.apiextensions.k8s.io/scrapeconfigs.monitoring.coreos.com
+customresourcedefinition.apiextensions.k8s.io/servicemonitors.monitoring.coreos.com
+customresourcedefinition.apiextensions.k8s.io/thanosrulers.monitoring.coreos.com
+00:18:50
+## pvc/pv 00:18:57
+No resources found
+No resources found
+## LoadBalancer services
+## namespaces
+NAME               STATUS   AGE
+default            Active   4h20m
+external-secrets   Active   4h13m
+kube-node-lease    Active   4h20m
+kube-public        Active   4h20m
+kube-system        Active   4h20m
+kyverno            Active   4h12m
+monitoring         Active   4h10m
+CRDs deleted: 16
+namespace "monitoring" deleted
+namespace "kyverno" deleted
+namespace "external-secrets" deleted
+CRDs left: 0
+default kube-node-lease kube-public kube-system 
+step 4 done 00:19:40
+Plan: 0 to add, 0 to change, 85 to destroy.
+actions {('delete',): 85}
+named resources 52 | names without cloudsentinel: ['default', 'default-67d6f93aedccb4a1e5be7a4dda', 'default-eks-node-group-5fe1db44a5a6e0b2ad6e7f9a1c', 'vpc-flow-log-role-012267155b757f6d3a084f09d6', 'vpc-flow-log-to-cloudwatch-e83cccaec4c483282427d3f2d8', 'write-cloudtrail-log-group']
+types {'aws_cloudtrail': 1, 'aws_cloudwatch_log_group': 3, 'aws_cloudwatch_log_metric_filter': 1, 'aws_cloudwatch_metric_alarm': 1, 'aws_cloudwatch_query_definition': 3, 'aws_iam_policy': 3, 'aws_iam_role': 5, 'aws_iam_role_policy': 2, 'aws_kms_alias': 2, 'aws_kms_key': 2, 'aws_s3_bucket': 1, 'aws_s3_bucket_lifecycle_configuration': 1, 'aws_s3_bucket_ownership_controls': 1, 'aws_s3_bucket_policy': 1, 'aws_s3_bucket_public_access_block': 1, 'aws_s3_bucket_server_side_encryption_configuration': 1, 'aws_s3_bucket_versioning': 1, 'aws_sns_topic': 1, 'aws_sns_topic_policy': 1, 'aws_sns_topic_subscription': 1, 'aws_eks_access_entry': 1, 'aws_eks_access_policy_association': 1, 'aws_eks_addon': 4, 'aws_eks_cluster': 1, 'aws_iam_openid_connect_provider': 1, 'aws_iam_role_policy_attachment': 6, 'aws_security_group': 2, 'aws_security_group_rule': 12, 'time_sleep': 1, 'aws_default_network_acl': 1, 'aws_default_route_table': 1, 'aws_default_security_group': 1, 'aws_eip': 1, 'aws_flow_log': 1, 'aws_internet_gateway': 1, 'aws_nat_gateway': 1, 'aws_route': 2, 'aws_route_table': 2, 'aws_route_table_association': 4, 'aws_subnet': 4, 'aws_vpc': 1, 'aws_eks_node_group': 1, 'aws_launch_template': 1, 'null_resource': 1}
+shared destroy start 00:21:20
+shared destroy end 00:32:54
+Apply complete! Resources: 0 added, 0 changed, 85 destroyed. (00:21:20-00:32:54)
+promote before {"promote_target":"eks","promote_approval":"manual"} after {"promote_target":"none","promote_approval":"manual"}
