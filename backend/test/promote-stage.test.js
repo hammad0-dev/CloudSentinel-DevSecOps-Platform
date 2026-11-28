@@ -186,7 +186,7 @@ test('ECR adapter: password only on stdin, private DOCKER_CONFIG, immutable-tag 
   const nf = P.ecrAdapter(config(), { run: async () => ({ code: 0, stdout: JSON.stringify({ images: [], failures: [{ failureCode: 'ImageNotFound' }] }), stderr: '' }) });
   assert.deepEqual(await nf.describe(REPO, SHA), { exists: false });
   const found = P.ecrAdapter(config(), { run: async () => ({ code: 0, stdout: JSON.stringify({ images: [{ imageManifest: JSON.stringify({ config: { digest: IMG } }) }] }), stderr: '' }) });
-  assert.deepEqual(await found.describe(REPO, SHA), { exists: true, configDigest: IMG });
+  assert.deepEqual(await found.describe(REPO, SHA), { exists: true, configDigest: IMG, imageDigest: null });
   await assert.rejects(P.ecrAdapter(config(), { run }).describe('evil.example.com/x', SHA), e => e.code === 'REGISTRY');
 });
 
@@ -206,4 +206,21 @@ test('runForPipeline records the result on the execution and fails closed on une
   assert.equal(r.status, 'FAILED'); assert.match(r.reason, /promote stage error/);
   const write = queries.find(q => /SET promote_result/.test(q[0]));
   assert.ok(write); assert.equal(JSON.parse(write[1][0]).status, 'FAILED');
+});
+
+test('push verification accepts the tag digest of an OCI index (containerd image store) and rejects other images', async () => {
+  const index = JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.index.v1+json', manifests: [{ digest: OTHER }, { digest: 'sha256:' + 'd'.repeat(64) }] });
+  const ecrWith = digest => P.ecrAdapter(config(), { run: async (file, args) => {
+    if (args[1] === 'get-login-password') return { code: 0, stdout: 'pw\n', stderr: '' };
+    if (args[1] === 'batch-get-image') return { code: 0, stdout: JSON.stringify({ images: [{ imageId: { imageTag: SHA, imageDigest: digest }, imageManifest: index }] }), stderr: '' };
+    return { code: 0, stdout: '', stderr: '' };
+  }, aws: 'aws', docker: 'docker' });
+  assert.deepEqual(await ecrWith(IMG).describe(REPO, SHA), { exists: true, configDigest: null, imageDigest: IMG });
+  await ecrWith(IMG).push(IMG, `${REPO}:${SHA}`);                       // index digest == local ID: verified
+  await assert.rejects(ecrWith(OTHER).push(IMG, `${REPO}:${SHA}`), e => /does not hold the staging image/.test(e.message));
+  assert.equal(P.holdsImage({ exists: true, configDigest: IMG, imageDigest: null }, IMG), true);   // classic store
+  assert.equal(P.holdsImage({ exists: true, configDigest: null, imageDigest: IMG }, IMG), true);   // containerd store
+  assert.equal(P.holdsImage({ exists: true, configDigest: OTHER, imageDigest: OTHER }, IMG), false);
+  assert.equal(P.holdsImage({ exists: false }, IMG), false);
+  assert.equal(P.holdsImage({ exists: true, configDigest: null, imageDigest: null }, null), false);
 });
