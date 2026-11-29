@@ -113,21 +113,24 @@ test('monitoring: Critical highlighted, details with timestamp and affected comp
   assert.match(metrics,/CPU · ip-1 40%/);assert.match(metrics,/Memory · ip-1 90%/);assert.match(metrics,/Prometheus: 0 firing for this project/);
 });
 
-const secret=(o)=>({namespace:'cs-p-1',name:'db-creds',type:'Opaque',source:'kubectl',keysCount:2,value:'••••••••',ageDays:40,lastChangedAt:'2026-10-20T00:00:00Z',rotation:{status:'OVERDUE',text:'Rotation overdue by 10 days'},expiry:{status:'EXPIRING_SOON',text:'Expires in 3 days'},policy:{rotationDays:30,expiresAt:'2026-12-02'},...o});
-test('secrets: masked values with metadata, rotation and expiry status; actions the user may not perform are hidden',()=>{
-  const owner=sec.secretPermissions({role:'owner',canEditPolicies:true,policiesAvailable:true,cluster:'minikube'});
-  assert.deepEqual(owner,{role:'owner',canEditPolicies:true,canRotate:true});
-  assert.equal(sec.secretPermissions({cluster:'eks',canEditPolicies:true}).canEditPolicies,false,'EKS secrets: the policy endpoint only verifies Minikube secrets');
-  assert.equal(sec.secretPermissions({role:'owner',canEditPolicies:false,cluster:'minikube'}).canEditPolicies,false);
-  const data={secrets:[secret()],namespace:'cs-p-1'};
-  const full=html(h(sec.SecretsTable,{data,projectId:1,perms:owner,editing:null,setEditing(){},onSaved(){},onRotate(){}}));
-  assert.match(full,/aria-label="masked value"/);assert.match(text(full),/••••••••/);
-  assert.match(text(full),/Rotation overdue by 10 days/);assert.match(text(full),/Expires in 3 days/);
-  assert.match(text(full),/Rotate/);assert.match(text(full),/Edit policy/);
-  const viewOnly=text(html(h(sec.SecretsTable,{data,projectId:1,perms:{role:'viewer',canEditPolicies:false,canRotate:false},editing:null,setEditing(){},onSaved(){},onRotate(){}})));
-  assert.doesNotMatch(viewOnly,/Edit policy|Set policy|Rotate/);assert.match(viewOnly,/View only/);
-  const types=text(html(h(sec.TypePolicies,{secrets:[secret(),secret({name:'tls',type:'kubernetes.io/tls'})],projectId:1,onSaved(){}})));
-  assert.match(types,/Opaque 1/);assert.match(types,/kubernetes\.io\/tls 1/);assert.match(types,/Apply to type/);
+const secret=(o)=>({namespace:'cs-p-1',name:'db-creds',type:'Opaque',source:'kubectl',keysCount:2,value:'••••••••',ageDays:40,lastChangedAt:'2026-10-20T00:00:00Z',rotation:{status:'OVERDUE',text:'Rotation overdue by 10 days'},expiry:{status:'EXPIRING_SOON',text:'Expires in 3 days'},policy:{rotationDays:30,expiresAt:'2026-12-02',inherited:false},
+  usedBy:[{deployment:'app',via:'envFrom',container:'web'}],lastRotation:{at:'2026-11-20T00:00:00Z',by:'owner@example.test'},role:'owner',canEditPolicies:true,canRotate:true,rotateBlockedReason:null,...o});
+test('secrets: masked values, rotation / expiry / injection per row; buttons follow the role and permissions the API returns',()=>{
+  assert.deepEqual(sec.secretPermissions({role:'member',canEditPolicies:false,canRotate:false,canManageMembers:false}),{role:'member',canEditPolicies:false,canRotate:false,canManageMembers:false});
+  assert.deepEqual(sec.secretPermissions(null),{role:null,canEditPolicies:false,canRotate:false,canManageMembers:false},'nothing is allowed until the API says so');
+  const full=html(h(sec.SecretsTable,{data:{secrets:[secret(),secret({name:'tls-cert',type:'kubernetes.io/tls',canRotate:false,rotateBlockedReason:'TLS certificates are renewed by their issuer',policy:{rotationDays:90,inherited:true,fromType:'kubernetes.io/tls'},usedBy:[]})],namespace:'cs-p-1'},projectId:1,editing:null,setEditing(){},onSaved(){},onRotate(){}}));
+  const t=text(full);
+  assert.match(full,/aria-label="masked value"/);assert.match(t,/••••••••/);
+  assert.match(t,/Rotation overdue by 10 days/);assert.match(t,/Expires in 3 days/);assert.match(t,/rotated by owner@example\.test/);
+  assert.match(t,/app ?\/web: all keys as environment variables/);assert.match(t,/Not used by a deployment/);
+  assert.match(t,/from type kubernetes\.io\/tls/);assert.match(t,/Rotate: TLS certificates are renewed by their issuer/);
+  assert.equal((full.match(/>Rotate<\/button>/g)||[]).length,1,'Rotate only where the API allows it');
+  const member=text(html(h(sec.SecretsTable,{data:{secrets:[secret({role:'member',canEditPolicies:false,canRotate:false,rotateBlockedReason:'Read-only access'})]},projectId:1,editing:null,setEditing(){},onSaved(){},onRotate(){}})));
+  assert.doesNotMatch(member,/Edit policy|Set policy|Rotate/);assert.match(member,/View only/);
+  const types=text(html(h(sec.TypePolicies,{secrets:[secret(),secret({name:'tls',type:'kubernetes.io/tls'})],typePolicies:[{type:'Opaque',rotationDays:45}],projectId:1,canEdit:false,onSaved(){}})));
+  assert.match(types,/Opaque 1 45 days/);assert.match(types,/kubernetes\.io\/tls 1 No policy/);assert.doesNotMatch(types,/Save/,'read-only: no Save');
+  const dialog=text(html(h(sec.RotateDialog,{secret:secret({externalSecret:{synced:true}}),projectId:1,onClose(){}})));
+  assert.match(dialog,/Rotate db-creds\?/);assert.match(dialog,/AWS Secrets Manager/);assert.match(dialog,/used by app/);assert.match(dialog,/Rotate now/);
 });
 
 test('compliance: per-category percentage bars are shares of mapped findings',()=>{

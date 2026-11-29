@@ -78,3 +78,20 @@ test('affected component of an alert comes from its stored details', () => {
   assert.equal(affectedComponent({ details: {}, source: 'kyverno' }), 'kyverno');
   assert.equal(affectedComponent(null), 'Not reported');
 });
+
+test('board rows from GET /projects/summary: deployment views, open findings, latest runs; a missing deployments table is "unavailable", not "not deployed"', async () => {
+  const { boardRows } = await import('./views.js');
+  const board = { projects: [
+    { id: 1, name: 'shop', latestRun: { id: 40, status: 'NEEDS_FIX', startedAt: '2026-11-29T10:00:00Z' }, openFindings: { CRITICAL: 2, total: 2 }, deployment: { status: 'ACTIVE', liveUrl: null, liveUrlStatus: 'pending' } },
+    { id: 2, name: 'blog', latestRun: null, openFindings: null, deployment: { status: 'NONE' } },
+    { id: 3, name: 'old', latestRun: null, openFindings: null, deployment: null },
+  ], latestRuns: [{ projectId: 1, projectName: 'shop', id: 40, status: 'NEEDS_FIX', startedAt: '2026-11-29T10:00:00Z' }] };
+  const { rows, runs } = boardRows(board);
+  assert.deepEqual(rows.map((r) => r.deploy.label), ['Running on EKS', 'Not deployed', 'Status unavailable']);
+  assert.match(rows[0].deploy.liveText, /pending/);
+  assert.deepEqual(rows[0].pipelines.map((p) => p.id), [40]); assert.deepEqual(rows[1].pipelines, []);
+  assert.equal(rows[1].openFindings, null);
+  assert.deepEqual(runs.map((r) => [r.project.name, r.run.id]), [['shop', 40]]);
+  assert.deepEqual(boardRows(board, '2').rows.map((r) => r.project.id), [2], 'scoped to the selected project');
+  assert.deepEqual(boardRows(null), { rows: [], runs: [] });
+});

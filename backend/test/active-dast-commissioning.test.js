@@ -103,7 +103,10 @@ test('global commissioning availability does not select ordinary executions',t=>
 });
 test('expired registered commissioning scope never falls back to ordinary execution',t=>{
  enabled(t);delete process.env.DAST_ACTIVE_COMMISSIONING_CONTEXT;
- t.mock.method(require('../services/activeOperatorEnrollment'),'scopeFor',()=>({...context,expiresAt:Date.now()-1}));
+ // A fixed past expiry: Date.now()-1 inside the mock ran after selection() captured `now`, so under load (>1 ms
+ // between the two) the scope looked unexpired and the test flaked.
+ const expired=Date.now()-60000;
+ t.mock.method(require('../services/activeOperatorEnrollment'),'scopeFor',()=>({...context,expiresAt:expired}));
  assert.throws(()=>service.selection(context),{code:'COMMISSIONING_CONTEXT_BLOCKED'});
 });
 test('malformed explicit commissioning configuration remains blocked',t=>{

@@ -39,9 +39,10 @@ export function alertSummary(alert) {
   }
 }
 
-// Reads the SSE stream with fetch so the JWT travels in the Authorization header, not the URL.
-async function readStream(signal, onOpen, onAlert) {
-  const res = await fetch(`${api.defaults.baseURL}/monitoring/stream`, { headers: { Authorization: `Bearer ${localStorage.getItem("cloudsentinel_token") || ""}` }, signal });
+// Reads an SSE stream with fetch so the JWT travels in the Authorization header, not the URL.
+// onEvent(name, data) per frame; resolves never (throws when the stream fails or closes).
+export async function readSse(path, signal, onOpen, onEvent) {
+  const res = await fetch(`${api.defaults.baseURL}${path}`, { headers: { Authorization: `Bearer ${localStorage.getItem("cloudsentinel_token") || ""}` }, signal });
   if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
   onOpen();
   const reader = res.body.getReader(), decoder = new TextDecoder();
@@ -53,11 +54,13 @@ async function readStream(signal, onOpen, onAlert) {
     let idx;
     while ((idx = buf.indexOf("\n\n")) >= 0) {
       const block = buf.slice(0, idx); buf = buf.slice(idx + 2);
+      const name = (block.split("\n").find((l) => l.startsWith("event: ")) || "").slice(7);
       const data = block.split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
-      if (block.startsWith("event: alert") && data) { try { onAlert(JSON.parse(data)); } catch { /* malformed frame */ } }
+      if (name && data) { try { onEvent(name, JSON.parse(data)); } catch { /* malformed frame */ } }
     }
   }
 }
+const readStream = (signal, onOpen, onAlert) => readSse("/monitoring/stream", signal, onOpen, (name, data) => { if (name === "alert") onAlert(data); });
 
 export function LogLines({ lines, empty = "No log lines in this window.", label = "Log lines" }) {
   if (!lines?.length) return <p className="text-sm text-[var(--text-secondary)]">{empty}</p>;
@@ -76,6 +79,7 @@ export function AlertList({ alerts, selectedId, onOpen }) {
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={a.severity} /><span className="font-semibold">{RULE_TITLES[a.rule] || a.rule}</span>
         <StatusPill tone={STATUS_TONE[a.status]}>{a.status === "ACKNOWLEDGED" ? "Acknowledged" : a.status === "RESOLVED" ? "Resolved" : "Open"}</StatusPill>
+        {a.status === "ACKNOWLEDGED" && a.acknowledgedBy ? <span className="text-xs text-[var(--text-tertiary)]">by {a.acknowledgedBy}</span> : null}
         <span className="text-xs text-[var(--text-tertiary)] ml-auto" title={when(a.created_at)}>{ago(a.created_at)}</span>
       </div>
       <p className="text-sm mt-1 text-[var(--text-secondary)]">{alertSummary(a)}</p>
@@ -93,6 +97,7 @@ export function AlertDetail({ alert, context, contextError, note, setNote, busy,
       <dt className="text-[var(--text-tertiary)]">Affected component</dt><dd>{affectedComponent(alert)}</dd>
       <dt className="text-[var(--text-tertiary)]">Source</dt><dd>{alert.source}</dd>
       <dt className="text-[var(--text-tertiary)]">Status</dt><dd><StatusPill tone={STATUS_TONE[alert.status]}>{alert.status === "ACKNOWLEDGED" ? "Acknowledged" : alert.status === "RESOLVED" ? `Resolved ${when(alert.resolved_at)}` : "Open"}</StatusPill></dd>
+      {alert.acknowledgedAt ? <><dt className="text-[var(--text-tertiary)]">Acknowledged</dt><dd>{alert.acknowledgedBy || "unknown user"} · {when(alert.acknowledgedAt)}</dd></> : null}
       {alert.project_id ? <><dt className="text-[var(--text-tertiary)]">Project</dt><dd>#{alert.project_id}</dd></> : null}
     </dl>
     {alert.note ? <pre className="text-xs whitespace-pre-wrap bg-[var(--bg-canvas)] p-2 rounded mb-3">{alert.note}</pre> : null}
@@ -150,7 +155,7 @@ export default function MonitoringAlerts() {
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [mode, setMode] = useState("connecting");
   const [selected, setSelected] = useState(null), [context, setContext] = useState(null), [contextError, setContextError] = useState("");
   const [note, setNote] = useState(""), [busy, setBusy] = useState(false);
-  const [logSource, setLogSource] = useState(""), [logs, setLogs] = useState([]), [logError, setLogError] = useState(""), [tailing, setTailing] = useState(true), [logUpdated, setLogUpdated] = useState(null);
+  const [logSource, setLogSource] = useState(""), [logs, setLogs] = useState([]), [logError, setLogError] = useState(""), [tailing, setTailing] = useState(true), [logUpdated, setLogUpdated] = useState(null), [logMode, setLogMode] = useState("connecting");
   const [cluster, setCluster] = useState(null), [clusterError, setClusterError] = useState("");
   const filtersRef = useRef({ severity, status, project });
   filtersRef.current = { severity, status, project };
@@ -183,22 +188,33 @@ export default function MonitoringAlerts() {
     return () => { stopped = true; controller?.abort(); clearInterval(pollTimer); clearTimeout(retryTimer); };
   }, [load, ready]);
 
-  // Live log stream: the last 15 minutes, then only newer lines every 5 s while not paused.
+  // Live log stream: SSE (GET /monitoring/logs/stream, the last 15 minutes then new lines as they arrive); when the
+  // stream fails, poll GET /monitoring/logs every 5 s and try the stream again every minute.
   useEffect(() => {
     if (!ready || !tailing) return undefined;
-    let active = true, since = Date.now() - 15 * 60000;
+    let active = true, since = Date.now() - 15 * 60000, poll = null, retry = null, controller = null;
+    const add = (lines) => { setLogs((prev) => mergeLogLines(prev, lines || [])); setLogError(""); setLogUpdated(new Date().toISOString()); };
     const tick = async () => {
       const to = Date.now();
       try {
         const { data } = await api.get("/monitoring/logs", { params: logParams({ source: logSource, project, from: since, to }) });
         if (!active) return;
-        setLogs((prev) => mergeLogLines(prev, data.lines || [])); setLogError(""); setLogUpdated(new Date().toISOString());
-        since = to - 2000; // small overlap; duplicates are dropped by mergeLogLines
+        add(data.lines); since = to - 2000; // small overlap; duplicates are dropped by mergeLogLines
       } catch (e) { if (active) setLogError(errorText(e, "Log stream unavailable (Loki not reachable).")); }
     };
-    tick();
-    const t = setInterval(tick, TAIL_MS);
-    return () => { active = false; clearInterval(t); };
+    const startPolling = () => { setLogMode("polling"); if (!poll) { tick(); poll = setInterval(tick, TAIL_MS); } };
+    const connect = () => {
+      if (!active) return;
+      controller = new AbortController();
+      const q = new URLSearchParams(Object.entries({ ...logParams({ source: logSource, project }), from: undefined, to: undefined, limit: undefined, backfillMs: String(Date.now() - since) }).filter(([, v]) => v !== undefined && v !== ""));
+      readSse(`/monitoring/logs/stream?${q}`, controller.signal, () => { setLogMode("live"); if (poll) { clearInterval(poll); poll = null; } }, (name, data) => {
+        if (!active) return;
+        if (name === "logs") { add(data.lines); since = Date.now() - 2000; }
+        if (name === "status") setLogError(data.ok ? "" : data.error || "Log backend unavailable");
+      }).catch(() => { if (!active) return; startPolling(); retry = setTimeout(connect, 60000); });
+    };
+    connect();
+    return () => { active = false; controller?.abort(); clearInterval(poll); clearTimeout(retry); };
   }, [ready, tailing, logSource, project]);
 
   useEffect(() => {
@@ -253,7 +269,7 @@ export default function MonitoringAlerts() {
         <div>{loading ? <Loading label="Loading alerts…" /> : <AlertList alerts={alerts} selectedId={selected?.id} onOpen={openAlert} />}</div>
         <AlertDetail alert={selected} context={context} contextError={contextError} note={note} setNote={setNote} busy={busy} onTransition={transition} />
       </div>
-      <Card title="Live log stream" subtitle={`${project ? `Project #${project}: backend logs with its projectId and pod logs from its namespace` : "All projects you own"} · ${tailing ? `updates every ${TAIL_MS / 1000}s` : "paused"}${logUpdated ? ` · last update ${ago(logUpdated)}` : ""}`}
+      <Card title="Live log stream" subtitle={`${project ? `Project #${project}: backend logs with its projectId and pod logs from its namespace` : "All projects you own"} · ${!tailing ? "paused" : logMode === "live" ? "live (streaming)" : logMode === "polling" ? `polling every ${TAIL_MS / 1000}s` : "connecting…"}${logUpdated ? ` · last update ${ago(logUpdated)}` : ""}`}
         actions={<>
           <select className="input w-auto" value={logSource} onChange={(e) => { setLogSource(e.target.value); setLogs([]); }} aria-label="Log source"><option value="">All sources</option>{logSources(project).map((s) => <option key={s} value={s}>{s}</option>)}</select>
           <button className="secondary-btn inline-flex items-center gap-1.5" onClick={() => setTailing((v) => !v)}>{tailing ? <><Pause size={13} aria-hidden />Pause</> : <><Play size={13} aria-hidden />Resume</>}</button>

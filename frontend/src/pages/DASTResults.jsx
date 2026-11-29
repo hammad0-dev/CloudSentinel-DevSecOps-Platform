@@ -1,9 +1,11 @@
 import { executionResultsApi } from "../utils/executionScan";
 import { useSearchParams } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import toast from "react-hot-toast";
 import { useParams } from "react-router-dom";
 import { ShieldAlert, ScanSearch, TriangleAlert, Link2, Save } from "lucide-react";
 import PageHeader from "../components/PageHeader";
+import { Kpi, KpiGrid, StatusPill } from "../components/ui";
 import SeverityBadge from "../components/SeverityBadge";
 import liveApi from "../lib/api";
 import HistoricalDastDiagnostics from "../components/HistoricalDastDiagnostics";
@@ -81,7 +83,7 @@ export default function DASTResults({ projectId } = {}) {
       await api.patch("/dast/target/" + id, { target_url: targetUrl.trim() });
       await load();
     } catch (err) {
-      alert(err.response?.data?.error || "Failed to save target URL");
+      setFetchError(null); toast.error(err.response?.data?.error || "Failed to save target URL");
     } finally {
       setSavingUrl(false);
     }
@@ -94,7 +96,7 @@ export default function DASTResults({ projectId } = {}) {
       await api.post("/dast/scan/" + id, null, { timeout: 1_800_000 });
       await load();
     } catch (err) {
-      alert(err.response?.data?.error || "DAST scan failed");
+      toast.error(err.response?.data?.error || "DAST scan failed");
       await load();
     } finally {
       setScanning(false);
@@ -129,8 +131,8 @@ export default function DASTResults({ projectId } = {}) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="DAST Scan Results"
-        subtitle={`Dynamic Application Security Testing — ${dastEngineLabel(latestScan)}`}
+        title="DAST results"
+        subtitle={`Dynamic testing of the running test environment · ${dastEngineLabel(latestScan)}`}
         actions={
           <button
             className="primary-btn inline-flex items-center gap-2"
@@ -148,7 +150,7 @@ export default function DASTResults({ projectId } = {}) {
 
       {/* Target URL configuration */}
       <div className="card p-4">
-        <p className="text-xs text-[#64748b] uppercase tracking-wide mb-2 flex items-center gap-1">
+        <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wide mb-2 flex items-center gap-1">
           <Link2 size={11} /> DAST Target URL
         </p>
         <div className="flex items-center gap-2">
@@ -168,17 +170,17 @@ export default function DASTResults({ projectId } = {}) {
           </button>
         </div>
         {!data?.target_url && (
-          <p className="text-xs text-yellow-400 mt-1">⚠ No target URL saved yet — save a URL above before scanning.</p>
+          <p className="text-xs text-yellow-400 mt-1">No target URL saved yet: save one before scanning.</p>
         )}
         {data?.target_url && (
-          <p className="text-xs text-green-400 mt-1">✓ Target: <span className="font-mono">{data.target_url}</span></p>
+          <p className="text-xs text-green-400 mt-1">Target: <span className="font-mono">{data.target_url}</span></p>
         )}
       </div>
 
       {/* Scan status banners */}
       {scanStatus === "RUNNING" && (
         <div className="card p-3 border border-blue-500/40 text-blue-300 text-sm flex items-center gap-2">
-          <span className="animate-pulse">⏳</span> {dastEngineLabel(latestScan)} scan is running against <span className="font-mono ml-1">{latestScan?.target_url}</span> — results will appear automatically (~2–5 min).
+          <StatusPill tone="run">Running</StatusPill> {dastEngineLabel(latestScan)} scan is running against <span className="font-mono ml-1">{latestScan?.target_url}</span> ; results appear automatically.
         </div>
       )}
       {scanStatus === "FAILED" && (
@@ -187,23 +189,14 @@ export default function DASTResults({ projectId } = {}) {
         </div>
       )}
 
-      {/* Summary cards */}
-      <div className="grid md:grid-cols-5 gap-4">
-        {[
-          { label: "Total Findings", value: summary.total         ?? 0, cls: "border-[#1e2d4a]" },
-          { label: "High",           value: summary.high          ?? 0, cls: SEV_COLORS.HIGH },
-          { label: "Medium",         value: summary.medium        ?? 0, cls: SEV_COLORS.MEDIUM },
-          { label: "Low",            value: summary.low           ?? 0, cls: SEV_COLORS.LOW },
-          { label: "Informational",  value: summary.informational ?? 0, cls: SEV_COLORS.INFORMATIONAL },
-        ].map(({ label, value, cls }) => (
-          <div key={label} className={`card p-4 border ${cls}`}>
-            <div className="flex items-center gap-2 text-[#64748b] text-xs mb-1">
-              <ShieldAlert size={12} /> {label}
-            </div>
-            <div className="text-2xl font-bold">{loading ? "—" : value}</div>
-          </div>
-        ))}
-      </div>
+      <KpiGrid>
+        <Kpi label="Findings" icon={ShieldAlert} value={loading || !latestScan ? null : summary.total ?? allFindings.length} hint={latestScan ? null : "No scan yet"} />
+        <Kpi label="High" value={loading || !latestScan ? null : summary.high ?? 0} tone={summary.high ? "bad" : undefined} />
+        <Kpi label="Medium" value={loading || !latestScan ? null : summary.medium ?? 0} tone={summary.medium ? "warn" : undefined} />
+        <Kpi label="Low" value={loading || !latestScan ? null : summary.low ?? 0} />
+        <Kpi label="Informational" value={loading || !latestScan ? null : summary.informational ?? 0} />
+        <Kpi label="Engine" value={dastEngineLabel(latestScan)} hint={latestScan ? latestScan.status : null} />
+      </KpiGrid>
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
@@ -211,7 +204,7 @@ export default function DASTResults({ projectId } = {}) {
           <button
             key={s}
             onClick={() => setSeverityTab(s)}
-            className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-blue-600 border-blue-500" : "border-[#1e2d4a]"}`}
+            className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-[var(--accent-blue)] border-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)]"}`}
           >
             {s}
           </button>
@@ -226,8 +219,8 @@ export default function DASTResults({ projectId } = {}) {
 
       {/* Findings table */}
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-[#64748b] border-b border-[#1e2d4a]">
+        <table className="data-table">
+          <thead className="text-left text-[var(--text-tertiary)] border-b border-[var(--border-subtle)]">
             <tr>
               <th className="p-3">Risk</th>
               <th>Alert</th>
@@ -240,59 +233,59 @@ export default function DASTResults({ projectId } = {}) {
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={7} className="p-6 text-center text-[#64748b]">Loading…</td></tr>
+              <tr><td colSpan={7} className="p-6 text-center text-[var(--text-tertiary)]">Loading…</td></tr>
             )}
             {!loading && filtered.length === 0 && (
               <tr>
-                <td colSpan={7} className="p-6 text-center text-[#64748b]">
+                <td colSpan={7} className="p-6 text-center text-[var(--text-tertiary)]">
                   {allFindings.length === 0
-                    ? (latestScan ? "No DAST findings — clean scan! ✅" : "No scan run yet. Save a target URL above then click Run DAST Scan.")
+                    ? (latestScan ? "No DAST findings in the latest scan." : "No scan run yet. Save a target URL above then click Run DAST Scan.")
                     : "No findings match the current filter."}
                 </td>
               </tr>
             )}
             {!loading && filtered.map((f, i) => (
-              <>
-                <tr key={f.id} className="border-b border-[#1e2d4a] hover:bg-[#0d1117]/40">
+              <Fragment key={f.id ?? i}>
+                <tr key={f.id} className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]">
                   <td className="p-3"><SeverityBadge severity={f.severity} /></td>
                   <td className="max-w-[200px] truncate font-medium" title={f.alert}>
                     {f.alert}
                     {findingKind(f) && (
-                      <span data-testid="dast-kind" className="ml-2 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border border-[#1e2d4a] text-[#94a3b8]">
+                      <span data-testid="dast-kind" className="ml-2 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-secondary)]">
                         {findingKind(f)}
                       </span>
                     )}
                   </td>
-                  <td className="font-mono text-xs text-blue-400 max-w-[220px] truncate" title={f.endpoint}>
+                  <td className="font-mono text-xs text-[var(--accent-blue)] max-w-[220px] truncate" title={f.endpoint}>
                     {f.endpoint || "—"}
                   </td>
-                  <td className="text-[#94a3b8]">{f.method || "—"}</td>
-                  <td className="font-mono text-xs text-[#94a3b8] max-w-[100px] truncate" title={f.param}>{f.param || "—"}</td>
-                  <td className="text-xs text-[#64748b]">{f.cwe_id ? "CWE-" + f.cwe_id : "—"}</td>
+                  <td className="text-[var(--text-secondary)]">{f.method || "—"}</td>
+                  <td className="font-mono text-xs text-[var(--text-secondary)] max-w-[100px] truncate" title={f.param}>{f.param || "—"}</td>
+                  <td className="text-xs text-[var(--text-tertiary)]">{f.cwe_id ? "CWE-" + f.cwe_id : "—"}</td>
                   <td>
                     <button
                       onClick={() => setExpanded(expanded === i ? null : i)}
-                      className="text-[#64748b] hover:text-white px-2"
+                      className="text-[var(--text-tertiary)] hover:text-white px-2"
                     >
                       {expanded === i ? "▲" : "▼"}
                     </button>
                   </td>
                 </tr>
                 {expanded === i && (
-                  <tr key={f.id + "-detail"} className="border-b border-[#1e2d4a]">
-                    <td colSpan={7} className="p-4 bg-[#0a0e1a] space-y-3">
+                  <tr key={f.id + "-detail"} className="border-b border-[var(--border-subtle)]">
+                    <td colSpan={7} className="p-4 bg-[var(--bg-canvas)] space-y-3">
                       {/* Attack payload */}
                       {f.request_payload && (
                         <div>
                           <p className="text-xs text-orange-400 uppercase tracking-wide mb-1">Attack Payload</p>
-                          <pre className="bg-[#111827] border border-orange-900/40 rounded p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all text-orange-200">{f.request_payload}</pre>
+                          <pre className="bg-[var(--bg-tertiary)] border border-orange-900/40 rounded p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all text-orange-200">{f.request_payload}</pre>
                         </div>
                       )}
                       {/* Response evidence */}
                       {f.response_details && (
                         <div>
-                          <p className="text-xs text-[#64748b] uppercase tracking-wide mb-1">Response Evidence</p>
-                          <pre className="bg-[#111827] border border-[#1e2d4a] rounded p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all text-[#e2e8f0]">{f.response_details}</pre>
+                          <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wide mb-1">Response Evidence</p>
+                          <pre className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all text-[var(--text-primary)]">{f.response_details}</pre>
                         </div>
                       )}
                       {/* Remediation */}
@@ -306,31 +299,31 @@ export default function DASTResults({ projectId } = {}) {
                       )}
                       {/* Metadata row */}
                       <div className="grid md:grid-cols-4 gap-3 text-xs">
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-2">
-                          <p className="text-[#64748b] mb-1">Full Endpoint</p>
-                          <p className="font-mono text-[#e2e8f0] break-all">{f.endpoint || "—"}</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-2">
+                          <p className="text-[var(--text-tertiary)] mb-1">Full Endpoint</p>
+                          <p className="font-mono text-[var(--text-primary)] break-all">{f.endpoint || "—"}</p>
                         </div>
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-2">
-                          <p className="text-[#64748b] mb-1">HTTP Method</p>
-                          <p className="font-mono text-[#e2e8f0]">{f.method || "—"}</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-2">
+                          <p className="text-[var(--text-tertiary)] mb-1">HTTP Method</p>
+                          <p className="font-mono text-[var(--text-primary)]">{f.method || "—"}</p>
                         </div>
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-2">
-                          <p className="text-[#64748b] mb-1">Parameter</p>
-                          <p className="font-mono text-[#e2e8f0] break-all">{f.param || "—"}</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-2">
+                          <p className="text-[var(--text-tertiary)] mb-1">Parameter</p>
+                          <p className="font-mono text-[var(--text-primary)] break-all">{f.param || "—"}</p>
                         </div>
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-2">
-                          <p className="text-[#64748b] mb-1">CWE</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-2">
+                          <p className="text-[var(--text-tertiary)] mb-1">CWE</p>
                           {f.cwe_id ? (
-                            <a href={"https://cwe.mitre.org/data/definitions/" + f.cwe_id + ".html"} target="_blank" rel="noreferrer" className="font-mono text-blue-400 hover:text-blue-300 underline">
+                            <a href={"https://cwe.mitre.org/data/definitions/" + f.cwe_id + ".html"} target="_blank" rel="noreferrer" className="font-mono text-[var(--accent-blue)] hover:text-blue-300 underline">
                               CWE-{f.cwe_id} ↗
                             </a>
-                          ) : <p className="font-mono text-[#64748b]">—</p>}
+                          ) : <p className="font-mono text-[var(--text-tertiary)]">—</p>}
                         </div>
                       </div>
                     </td>
                   </tr>
                 )}
-              </>
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -338,7 +331,7 @@ export default function DASTResults({ projectId } = {}) {
 
       {/* Scan metadata footer */}
       {latestScan && (
-        <p className="text-xs text-[#64748b] text-right">
+        <p className="text-xs text-[var(--text-tertiary)] text-right">
           Last scan: {new Date(latestScan.completed_at || latestScan.started_at).toLocaleString()} ·
           Target: <span className="font-mono">{latestScan.target_url}</span> ·
           Engine: {dastEngineLabel(latestScan)} ·

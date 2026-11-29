@@ -316,6 +316,14 @@ const boot = async () => {
       createAlert: (d) => require("./services/alertStore").createAlert(pool, d),
       onError: (e) => logEvent({ level: "warn", event: "secret_expiry_check_error", detail: { error: String(e?.message || e).slice(0, 300) } }),
     });
+    // FR-20.6: one email to the owner per secret and expiry date (secret_expiry_notices, migration 031), through the
+    // auto-deploy mailer (redaction, rate limit; .eml outbox without SMTP). Never contains a value.
+    const expiryEmail = async () => {
+      try { await require("./services/secretsService").expiryEmails({ pool, send: (m) => require("./services/autoDeploy").instance().mailer.send(m) }); }
+      catch (e) { logEvent({ level: "warn", event: "secret_expiry_email_error", detail: { error: String(e?.message || e).slice(0, 300) } }); }
+    };
+    setTimeout(expiryEmail, 10000).unref?.();
+    setInterval(expiryEmail, 60 * 60 * 1000).unref?.();
     require('./services/provenanceRecovery').start(pool,require('./services/orchestrator').runPipeline).catch(()=>console.error('[provenance-recovery] Startup unavailable; provenance dispatch blocked'));
   });
 };

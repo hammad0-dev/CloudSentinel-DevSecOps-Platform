@@ -266,6 +266,13 @@ router.post("/", auth, async (req, res) => {
   }
 });
 
+// Dashboard summary (Module 12 FE-2): all of the caller's projects with latest run, open findings and deployment.
+router.get("/summary", auth, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try { return res.json(await require("../services/projectSummary").summary(pool, req.user.id)); }
+  catch (error) { console.error("[projects] summary failed:", error.message); return res.status(500).json({ error: "Failed to load the project summary" }); }
+});
+
 router.get("/", auth, async (req, res) => {
   try {
     const result = await pool.query(
