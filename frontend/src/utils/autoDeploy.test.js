@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countdown, bothZones, linkFromSearch, withoutLink } from './autoDeploy.js';
+import { countdown, bothZones, linkFromSearch, withoutLink, safeLiveUrl } from './autoDeploy.js';
 
 const TOKEN = `ad1.12.${'a'.repeat(24)}.${'b'.repeat(43)}`;
 
@@ -24,4 +24,10 @@ test('emailed link parsing accepts only well-formed tokens and strips them from 
   assert.deepEqual(linkFromSearch(`?link=${TOKEN}&project=abc`), { token: TOKEN, projectId: null });
   assert.equal(withoutLink(`?project=29&link=${TOKEN}`), '?project=29');
   assert.equal(withoutLink(`?link=${TOKEN}`), '');
+});
+
+test('safeLiveUrl allows only a plain http(s)://host[:port] link', () => {
+  assert.equal(safeLiveUrl('http://lb-1.elb.ap-south-1.amazonaws.com'), 'http://lb-1.elb.ap-south-1.amazonaws.com');
+  assert.equal(safeLiveUrl('http://203.0.113.7:8080'), 'http://203.0.113.7:8080');
+  for (const bad of ['javascript:alert(1)', 'http://x.example/"><script>', 'data:text/html,x', null, '']) assert.equal(safeLiveUrl(bad), null);
 });

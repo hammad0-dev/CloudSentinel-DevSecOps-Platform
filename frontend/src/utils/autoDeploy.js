@@ -33,3 +33,10 @@ export function withoutLink(search) {
   const s = q.toString();
   return s ? `?${s}` : '';
 }
+
+// The live load-balancer URL from the API, only if it is a plain http(s)://host[:port] (never a javascript: or other
+// scheme link). Returns the URL or null.
+export function safeLiveUrl(url) {
+  const u = String(url || '');
+  return /^https?:\/\/[a-z0-9.-]{4,253}(:[0-9]{1,5})?\/?$/.test(u) ? u : null;
+}

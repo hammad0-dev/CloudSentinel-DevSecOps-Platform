@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import api from '../lib/api';
-import { countdown, bothZones, linkFromSearch, withoutLink } from '../utils/autoDeploy';
+import { countdown, bothZones, linkFromSearch, withoutLink, safeLiveUrl } from '../utils/autoDeploy';
 
-// Auto deploy (docs/auto-deploy.md): confirm the architecture once, then deployment is automatic; destroy at any
-// time. Renders nothing when the backend has auto deploy disabled (every /auto-deploy route answers 404).
+// Auto deploy (docs/auto-deploy.md): confirm the architecture once, then every push that passes the gates deploys
+// automatically; shows the live load-balancer URL; destroy at any time. Renders nothing when the backend has auto
+// deploy disabled (every /auto-deploy route answers 404).
 // Also handles emailed links (/cloud?project=<id>&link=<token>): opening one only shows what it would do; the action
 // runs after the signed-in owner presses the button (POST).
 const btn = 'border border-slate-600 rounded p-2 disabled:opacity-50';
@@ -44,9 +45,10 @@ export default function AutoDeployPanel({ projectId }) {
   useEffect(() => { setState(null); setError(''); load(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
   useEffect(() => { // refresh while something is in progress
-    if (!['DEPLOYING', 'DESTROYING'].includes(state?.deployment?.status)) return undefined;
+    const s = state?.deployment;
+    if (!(['DEPLOYING', 'DESTROYING'].includes(s?.status) || (s?.status === 'ACTIVE' && !s.liveUrl))) return undefined;
     const t = setInterval(load, 10000); return () => clearInterval(t);
-  }, [state?.deployment?.status, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state?.deployment?.status, state?.deployment?.liveUrl, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function run(request, done) {
     setBusy(true); setError('');
@@ -75,8 +77,11 @@ export default function AutoDeployPanel({ projectId }) {
     {!state.autoMode && <p className="text-sm text-slate-400">Off for this project. It needs Promote target "eks" with approval "auto_after_gates".</p>}
     <p>Latest pipeline run: {run_ ? `#${run_.id} ${run_.status} • ${run_.gatesPassed ? 'all gates passed' : `not deployable: ${run_.reason}`}` : 'none yet'}</p>
     {!state.operatorReady && <p className="text-amber-300 text-sm">Automatic deployment is disabled by the operator.</p>}
-    {!state.costCapSet && <p className="text-amber-300 text-sm">No cost cap is configured; automatic deployment is refused.</p>}
+    {!state.costCapSet && <p className="text-amber-300 text-sm">INFRA_MAX_HOURLY_COST is invalid; automatic deployment is refused.</p>}
+    {state.confirmation && <p className="text-sm text-slate-400">Architecture confirmed ({state.confirmation.architecture}) {bothZones(state.confirmation.confirmedAt)}: pushes that pass every gate deploy automatically.</p>}
     {d && <div className="space-y-1">
+      {open && safeLiveUrl(d.liveUrl) && <p>Live URL: <a className="text-emerald-300 underline break-all" href={safeLiveUrl(d.liveUrl)} target="_blank" rel="noopener noreferrer">{safeLiveUrl(d.liveUrl)}</a></p>}
+      {d.status === 'ACTIVE' && !d.liveUrl && <p className="text-sm text-slate-400">Waiting for the load balancer address…</p>}
       <p>Deployment: <strong>{d.status}</strong>{d.architecture ? ` • ${d.architecture}` : ''}{d.estimatedHourlyCost !== null ? ` • about USD ${d.estimatedHourlyCost.toFixed(3)} per hour` : ''}</p>
       {open && d.expiresAt && <p>Auto-destroy: {bothZones(d.expiresAt)} ({countdown(d.expiresAt, now)})</p>}
       {d.destroyedAt && <p className="text-sm text-slate-400">Destroyed {bothZones(d.destroyedAt)}</p>}
@@ -89,7 +94,8 @@ export default function AutoDeployPanel({ projectId }) {
     </div>
     <p className="text-sm text-slate-400">Deployments are destroyed automatically after {state.ttlHours} hours. You get an email 30 minutes before.</p>
     {dialog === 'confirm' && <Dialog title="Confirm the architecture and deploy?" confirmLabel="Confirm and deploy" busy={busy} onConfirm={confirm} onCancel={() => setDialog(null)}>
-      <p>The detected architecture is confirmed and the deployment starts automatically: plan, checks, apply, then the app is rolled out from the latest passing run.</p>
+      <p>The detected architecture is confirmed and the deployment starts automatically: plan, checks, apply, then the app is rolled out from the latest passing run and gets a public load-balancer URL.</p>
+      <p>You confirm once: later pushes that pass every gate are deployed automatically while the architecture stays the same.</p>
       <p>It is destroyed automatically after {state.ttlHours} hours; you can destroy it earlier at any time.</p>
     </Dialog>}
     {dialog === 'destroy' && <Dialog title="Destroy my deployment?" confirmLabel="Destroy my deployment" danger busy={busy} onConfirm={destroy} onCancel={() => setDialog(null)}>
