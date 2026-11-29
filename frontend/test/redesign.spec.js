@@ -4,6 +4,7 @@ import { test, expect } from '@playwright/test';
 const projects = [{ id: 1, name: 'FIXTURE shop', repo_url: 'https://github.com/fixture/shop', language: 'Python', framework: 'Flask', created_at: '2026-11-01T00:00:00Z' }, { id: 3, name: 'FIXTURE blog', repo_url: 'https://github.com/fixture/blog', language: 'Node.js', created_at: '2026-11-02T00:00:00Z' }];
 const summary = { total: 9, bySeverity: [{ name: 'CRITICAL', value: 2 }, { name: 'HIGH', value: 3 }, { name: 'MEDIUM', value: 4 }], bySource: [{ name: 'SAST', value: 9 }], byStatus: [{ name: 'OPEN', value: 9 }], score: { value: 64, assessedSlots: 3, totalSlots: 5 }, recentScans: [], compliance: null, byProject: [], trend: [], priority: [] };
 const now = () => new Date().toISOString();
+const FAKE_ACCOUNT = '123456789012'; // a placeholder 12-digit account number (not a real account)
 const run40 = { id: 40, status: 'NEEDS_FIX', triggered_by: 'push', started_at: '2026-11-29T10:00:00Z', stages_completed: 'SAST,Dependency,IaC', failure_reason: 'Needs fix: 1 problem', needs_fix: { problems: [{ file: 'Dockerfile', line: 1, error: 'unknown instruction: FORM', hint: 'Use FROM.' }] } };
 const board = { projects: [
   { id: 1, name: 'FIXTURE shop', latestRun: { id: 40, status: 'NEEDS_FIX', startedAt: '2026-11-29T10:00:00Z', triggeredBy: 'push' }, openFindings: { CRITICAL: 2, HIGH: 1, MEDIUM: 0, LOW: 0, INFO: 0, total: 3 }, deployment: { status: 'ACTIVE', open: true, liveUrl: null, liveUrlStatus: 'pending', health: { status: 'pending' } } },
@@ -17,6 +18,7 @@ const secretRow = (role, o = {}) => ({ namespace: 'cloudsentinel-p-1', name: 'db
   rotation: { status: 'OVERDUE', text: 'Rotation overdue by 10 days' }, expiry: { status: 'EXPIRING_SOON', text: 'Expires in 3 days' }, policy: { rotationDays: 30, expiresAt: '2026-12-02', inherited: false },
   usedBy: [{ deployment: 'p1-app', via: 'envFrom', container: 'web' }], lastRotation: null, role, canEditPolicies: role !== 'member', canRotate: role !== 'member', rotateBlockedReason: role === 'member' ? 'Read-only access' : null, ...o });
 const secretsBody = (role) => ({ projectId: 1, role, canEditPolicies: role !== 'member', canRotate: role !== 'member', canManageMembers: role !== 'member', cluster: 'eks', clusterType: 'AWS EKS', context: 'cloudsentinel-eks', namespace: 'cloudsentinel-p-1', status: 'observed', observedAt: now(), expiryWarnDays: 14, policiesAvailable: true, typePoliciesAvailable: true,
+  create: { targets: ['kubernetes', 'aws-secrets-manager', 'both'], encryption: { kubernetes: 'Kubernetes Secret on EKS: API data is envelope-encrypted at rest by EKS (AWS-owned KMS key)', 'aws-secrets-manager': 'AWS Secrets Manager: encrypted with KMS', both: 'AWS Secrets Manager: encrypted with KMS; Kubernetes Secret on EKS' } },
   typePolicies: [{ type: 'Opaque', rotationDays: 90 }], secrets: [secretRow(role)], injection: { status: 'observed', deployments: [{ deployment: 'p1-app', secrets: [{ secret: 'db-creds', via: 'envFrom', container: 'web' }] }] } });
 
 async function setup(page, { role = 'owner' } = {}) {
@@ -52,6 +54,9 @@ async function setup(page, { role = 'owner' } = {}) {
     if (/^\/api\/secrets\/projects\/\d+$/.test(p)) return json(secretsBody(role));
     if (/^\/api\/secrets\/projects\/1\/members$/.test(p) && req.method() === 'GET') return json({ projectId: 1, role, canManageMembers: role !== 'member', members: [{ userId: 7, name: 'Reader', email: role === 'member' ? null : 'reader@example.test', role: 'member', addedAt: '2026-11-20T00:00:00Z' }] });
     if (/^\/api\/secrets\/projects\/1\/db-creds\/rotate$/.test(p)) return role === 'member' ? json({ error: 'Read-only access' }, 403) : json({ projectId: 1, namespace: 'cloudsentinel-p-1', name: 'db-creds', cluster: 'eks', target: 'aws-secrets-manager', keysRotated: 2, restarted: ['p1-app'], versionId: 'v-123', rotatedAt: '2026-11-29T10:10:00Z', rotatedBy: 'fixture@example.test', role });
+    if (p === '/api/monitoring/logs/status') return json({ status: 'unreachable', text: 'Loki is not reachable from the backend. Logs and log-based alerts are unavailable until it is.' });
+    if (p === '/api/secrets/projects/1/secrets' && req.method() === 'POST') { const b = JSON.parse(req.postData()); return json({ projectId: 1, namespace: 'cloudsentinel-p-1', name: b.name, cluster: 'eks', target: b.target, keys: Object.keys(b.values).length, encryption: 'AWS Secrets Manager: encrypted with KMS', policy: b.rotationDays ? { rotationDays: b.rotationDays, expiresAt: b.expiresAt } : null, role }, 201); }
+    if (p === '/api/cloud/projects/1/network') return json({ status: 'observed', projectId: 1, region: 'ap-south-1', environment: 'development', observedAt: now(), account: FAKE_ACCOUNT, vpc: { id: 'vpc-1', cidr: '10.0.0.0/16', state: 'available' }, subnets: [], internetGateways: [], routeTables: [], securityGroups: [{ id: 'sg-1', name: `arn:aws:iam::${FAKE_ACCOUNT}:role/x`, status: 'ok' }], flowLogs: [] });
     if (/^\/api\/cluster\/projects\/1\/kubernetes$/.test(p)) return json({ status: 'observed', cluster: 'eks', clusterType: 'AWS EKS', namespace: 'p1', observedAt: now(), counts: { pods: 1, running: 1, ready: 1, desiredReplicas: 1, readyReplicas: 1 }, deployments: [{ name: 'p1-app', desired: 1, ready: 1, available: 1 }], pods: [{ name: 'p1-app-1', phase: 'Running', ready: true, restarts: 0, images: ['ecr/p1:abc'] }], services: [{ name: 'p1-app', type: 'LoadBalancer', ports: [80], loadBalancer: 'pending' }], issues: [], policies: { status: 'observed', policies: [{ name: 'require-non-root', action: 'Enforce', ready: true }], results: [{ policy: 'require-non-root', pass: 2, fail: 0, warn: 0, error: 0, failures: [] }], compliance: { score: 100, pass: 2, fail: 0, warn: 0, error: 0, skip: 0 } } });
     return json({});
   });
@@ -200,4 +205,40 @@ test('mobile: pages fit the viewport', async ({ page }) => {
     await expect(page.locator('h1')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBeTruthy();
   }
+});
+
+test('secrets: Add secret stores it once and never shows the value again', async ({ page }) => {
+  const { seen } = await setup(page);
+  await page.goto('/secrets?project=1');
+  await page.getByRole('button', { name: 'Add secret' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Secret name').fill('payments-api');
+  await dialog.getByLabel('Key 1').fill('API_KEY');
+  await dialog.getByLabel('Value 1').fill('fixture-value-123');
+  await expect(dialog.getByLabel('Value 1')).toHaveAttribute('type', 'password');
+  await expect(dialog.locator('[data-encryption]')).toContainText('encrypted with KMS');
+  await dialog.getByLabel('Rotation days').fill('30');
+  await dialog.getByRole('button', { name: 'Save secret' }).click();
+  await expect(page.getByRole('dialog')).toContainText('The value is never shown again');
+  await expect(page.getByRole('dialog')).not.toContainText('fixture-value-123');
+  const post = seen.find((r) => r.method === 'POST' && r.path === '/api/secrets/projects/1/secrets');
+  expect(JSON.parse(post.body)).toMatchObject({ name: 'payments-api', target: 'aws-secrets-manager', rotationDays: 30, values: { API_KEY: 'fixture-value-123' } });
+});
+
+test('cloud: deployment and live URL on top, admin detail collapsed, no AWS account ID on screen', async ({ page }) => {
+  await setup(page);
+  await page.goto('/cloud?project=1');
+  await expect(page.getByRole('heading', { name: 'EKS deployment' })).toBeVisible();
+  const advanced = page.locator('details[data-advanced]');
+  await expect(advanced).not.toHaveAttribute('open', '');
+  await advanced.locator('summary').click();
+  await expect(page.getByText('Project 1 AWS Network')).toBeVisible();
+  expect(await page.content()).not.toContain(FAKE_ACCOUNT);
+});
+
+test('monitoring: Loki unreachable is stated plainly, without environment variable names', async ({ page }) => {
+  await setup(page);
+  await page.goto('/monitoring');
+  await expect(page.getByRole('alert').filter({ hasText: 'Loki' })).toContainText('Loki is not reachable from the backend');
+  await expect(page.getByText(/LOKI_URL/)).toHaveCount(0);
 });

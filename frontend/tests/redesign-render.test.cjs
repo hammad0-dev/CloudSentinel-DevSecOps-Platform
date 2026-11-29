@@ -133,10 +133,51 @@ test('secrets: masked values, rotation / expiry / injection per row; buttons fol
   assert.match(dialog,/Rotate db-creds\?/);assert.match(dialog,/AWS Secrets Manager/);assert.match(dialog,/used by app/);assert.match(dialog,/Rotate now/);
 });
 
-test('compliance: per-category percentage bars are shares of mapped findings',()=>{
-  const t=text(html(h(comp.CategoryBars,{title:'OWASP',rows:[{id:'A01:2021',name:'Broken Access Control',findings:3},{id:'A03:2021',name:'Injection',findings:1},{id:'A05:2021',findings:0}]})));
-  assert.match(t,/A01:2021 Broken Access Control 75%/);assert.match(t,/A03:2021 Injection 25%/);assert.doesNotMatch(t,/A05:2021/);
-  assert.match(text(html(h(comp.CategoryBars,{title:'CIS',rows:[],empty:'No findings mapped to a CIS control.'}))),/No findings mapped/);
+test('compliance: per-category pass rate (passed / assessed), unassessed categories say why instead of a percentage',()=>{
+  const t=text(html(h(comp.CategoryBars,{title:'OWASP',rows:[{id:'A03:2021',name:'Injection',passed:3,failed:1,assessed:4,notAssessed:1,passRate:75},{id:'A04:2021',name:'Insecure Design',passed:0,failed:0,assessed:0,notAssessed:5,passRate:null,notAssessedReason:'No scanner in this pipeline can detect this category'}]})));
+  assert.match(t,/A03:2021 Injection 75%/);assert.match(t,/3 passed, 1 failed of 4 assessed · 1 unassessed/);
+  assert.match(t,/A04:2021 Insecure Design No assessed controls/);assert.match(t,/Unassessed: No scanner in this pipeline can detect this category/);
+  assert.doesNotMatch(t,/Not assessed/,'never the bare jargon');
+});
+
+test('security score: one "How this is calculated" note with the formula and coverage',()=>{
+  const t=text(html(h(ui.ScoreInfo,{score:{value:95,assessedSlots:3,totalSlots:10,partialCoverage:true,perProject:[{value:100},{value:90},{value:null}]}})));
+  assert.match(t,/How this is calculated/);assert.match(t,/minus 25 per open Critical, 10 per High, 2 per Medium \(at most 20\)/);
+  assert.match(t,/at least 75/);assert.match(t,/3\/10 scanner results complete \(partial/);assert.match(t,/Projects: 100, 90/);
+});
+
+test('monitoring: new real-event alerts have titles; affected component and event time come from the alert',()=>{
+  for(const rule of ['pipeline_blocked','pipeline_needs_fix','hardcoded_secret','kyverno_admission_denied','cloudtrail_suspicious_api'])assert.ok(mon.RULE_TITLES[rule],rule);
+  const t=text(html(h(mon.AlertDetail,{alert:{id:3,rule:'pipeline_blocked',severity:'HIGH',status:'OPEN',source:'backend',created_at:'2026-11-30T09:01:00Z',details:{component:'Pipeline run #40 of shop (Dependency)',eventAt:'2026-11-30T09:00:00Z',description:'Run #40 was blocked by the Dependency gate'}},context:{execution:null,logs:{lines:[]}},note:'',setNote(){},busy:false,onTransition(){}})));
+  assert.match(t,/Pipeline blocked by a security gate/);assert.match(t,/Affected component Pipeline run #40 of shop \(Dependency\)/);assert.match(t,/Event time/);
+});
+
+test('secrets: Add secret dialog lists only the targets the API offers and states their encryption',()=>{
+  const out=html(h(sec.AddSecretDialog,{projectId:1,create:{targets:['kubernetes'],encryption:{kubernetes:'Kubernetes Secret on Minikube: stored base64-encoded in etcd, not encrypted at rest; choose AWS Secrets Manager for encryption'}},onClose(){}}));
+  const t=text(out);
+  assert.match(t,/Add a secret/);assert.match(out,/type="password"/);assert.match(t,/not encrypted at rest/);
+  assert.doesNotMatch(out,/<option value="aws-secrets-manager"/,'Secrets Manager not offered when the API does not allow it');
+  const eks=html(h(sec.AddSecretDialog,{projectId:1,create:{targets:['kubernetes','aws-secrets-manager','both'],encryption:{'aws-secrets-manager':'AWS Secrets Manager: encrypted with KMS'}},onClose(){}}));
+  assert.match(eks,/<option value="aws-secrets-manager" selected="">/);assert.match(text(eks),/encrypted with KMS/);
+});
+
+test('SAST: completed scan with 0 findings reads "Scan clean, no findings"; dates in local time',()=>{
+  const sast=load('../src/pages/SASTResults.jsx');
+  assert.equal(sast.sastEmptyText({lastScanStatus:'COMPLETED',lastScan:'2026-11-30T09:00:00Z'},0),'Scan clean, no findings.');
+  assert.match(sast.sastEmptyText({lastScanStatus:'FAILED'},0),/failed/);
+  assert.match(sast.sastEmptyText({},0),/Not scanned yet/);
+  assert.equal(sast.sastEmptyText({lastScanStatus:'COMPLETED'},3),'No findings match the current filter.');
+  assert.equal(sast.localTime('2026-11-30T09:00:00Z'),new Date('2026-11-30T09:00:00Z').toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
+  assert.equal(sast.localTime(null),null);
+});
+
+test('no AWS account ID reaches the screen: API strings are masked (ECR prefix, ARN, bare 12 digits); hosts and emails stay',()=>{
+  const red=load('../src/lib/redact.js');
+  const acct=['1','2','3','4','5','6','7','8','9','0','1','2'].join('');
+  const data=red.maskDeep({image:`${acct}.dkr.ecr.ap-south-1.amazonaws.com/cloudsentinel/p-1-app:abc`,role:`arn:aws:iam::${acct}:role/x`,note:`account ${acct} must match`,url:'http://abc.elb.amazonaws.com',email:'a@b.test',n:123456789012,list:[`x ${acct}`]});
+  assert.ok(!JSON.stringify({...data,n:0}).includes(acct));
+  assert.equal(data.url,'http://abc.elb.amazonaws.com');assert.equal(data.email,'a@b.test');assert.equal(data.n,123456789012,'numbers are not strings: untouched');
+  assert.match(data.image,/^<account>\.dkr\.ecr/);
 });
 
 test('kubernetes: EKS pods, load balancer pending, Kyverno results; Minikube fallback says it is not on EKS; plain status, no codes',()=>{
