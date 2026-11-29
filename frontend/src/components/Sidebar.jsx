@@ -1,87 +1,71 @@
-import { NavLink } from "react-router-dom";
-import {
-  Bell,
-  ClipboardCheck,
-  Cloud,
-  FolderOpen,
-  GitBranch,
-  KeyRound,
-  Layers,
-  LayoutDashboard,
-  Package,
-  Server,
-  Shield,
-  LogOut,
-  Settings,
-} from "lucide-react";
+import { NavLink, useLocation } from "react-router-dom";
+import { Bell, ClipboardCheck, Cloud, FileCode2, FolderOpen, GitBranch, Globe, KeyRound, Layers, LayoutDashboard, LogOut, Package, Server, Settings, Shield, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
-const links = [
+// Navigation order (decided): Dashboard, Projects, CI/CD, Security Results (SAST, Dependency/SBOM, IaC, DAST),
+// Kubernetes, Cloud, Monitoring, Secrets, Compliance.
+export const NAV = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/projects", label: "Projects", icon: FolderOpen },
-  { to: "/cicd", label: "CI/CD Pipeline", icon: GitBranch },
-  { to: "/dependencies", label: "Dependencies", icon: Package },
-  { to: "/iac", label: "IaC Security", icon: Server },
-  { to: "/cloud", label: "Cloud Deployment", icon: Cloud },
+  { to: "/cicd", label: "CI/CD", icon: GitBranch },
+  { group: "Security Results", icon: ShieldCheck, items: [
+    { to: "/results/sast", label: "SAST", icon: FileCode2 },
+    { to: "/results/dependencies", label: "Dependency / SBOM", icon: Package },
+    { to: "/results/iac", label: "IaC", icon: Server },
+    { to: "/results/dast", label: "DAST", icon: Globe },
+  ] },
   { to: "/kubernetes", label: "Kubernetes", icon: Layers },
-  { to: "/compliance", label: "Compliance", icon: ClipboardCheck },
+  { to: "/cloud", label: "Cloud", icon: Cloud },
   { to: "/monitoring", label: "Monitoring", icon: Bell },
   { to: "/secrets", label: "Secrets", icon: KeyRound },
+  { to: "/compliance", label: "Compliance", icon: ClipboardCheck },
 ];
 
-export default function Sidebar() {
-  const { user, logout } = useAuth();
-  const initials = user?.fullName?.split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase() || "CS";
+// Which nav entry a path belongs to (old per-project URLs keep their section highlighted).
+export function activeSection(pathname) {
+  if (/^\/projects\/[^/]+\/sast/.test(pathname)) return "/results/sast";
+  if (/^\/projects\/[^/]+\/dast/.test(pathname)) return "/results/dast";
+  if (/^\/projects\/[^/]+\/(iac|image)/.test(pathname) || pathname === "/iac") return "/results/iac";
+  if (pathname === "/dependencies") return "/results/dependencies";
+  if (/^\/projects\/[^/]+\/executions\//.test(pathname)) return "/cicd";
+  if (["/findings", "/analytics", "/reports"].includes(pathname)) return "/dashboard";
+  const hit = NAV.flatMap((n) => n.items || [n]).find((n) => pathname === n.to || pathname.startsWith(`${n.to}/`));
+  return hit?.to || null;
+}
 
-  return (
-    <aside className="fixed left-0 top-0 h-screen w-[220px] bg-[var(--bg-secondary)] border-r border-[var(--border-subtle)] z-40">
-      <div className="h-12 px-4 flex items-center border-b border-[var(--border-subtle)]">
-        <div className="flex items-center gap-2 text-[var(--text-primary)]">
-          <Shield size={18} className="text-[var(--accent-blue)]" />
-          <span className="font-semibold text-sm tracking-wide">CloudSentinel</span>
-        </div>
-      </div>
-      <nav className="p-2 space-y-1 h-[calc(100vh-152px)] overflow-y-auto">
-        {links.map((item) => (
-          <NavLink
-            key={item.label}
-            to={item.to}
-            className={({ isActive }) =>
-              `flex items-center gap-3 px-3 h-10 rounded-md border-l-2 text-sm transition-all ${
-                isActive
-                  ? "bg-[rgba(47,129,247,0.12)] text-[var(--accent-blue)] border-l-[var(--accent-blue)]"
-                  : "border-l-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-              }`
-            }
-          >
-            <item.icon size={16} />
-            <span>{item.label}</span>
-          </NavLink>
-        ))}
-      </nav>
-      <div className="absolute bottom-0 left-0 right-0 p-3 border-t border-[var(--border-subtle)]">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="w-8 h-8 rounded-full bg-[var(--accent-blue)] text-white grid place-items-center text-xs font-semibold">{initials}</div>
-          <div className="min-w-0">
-            <p className="text-xs text-[var(--text-primary)] truncate">{user?.fullName || "User"}</p>
-            <p className="text-[11px] text-[var(--text-secondary)] truncate">{user?.email}</p>
+function Item({ item, current, sub }) {
+  const Icon = item.icon;
+  return <NavLink to={item.to} aria-current={current === item.to ? "page" : undefined} className={`side-link ${sub ? "side-sub" : ""}`}>
+    {!sub && Icon ? <Icon size={16} aria-hidden /> : null}<span>{item.label}</span>
+  </NavLink>;
+}
+
+export default function Sidebar() {
+  const { user, logout } = useAuth() || {};
+  const { pathname } = useLocation();
+  const current = activeSection(pathname);
+  const initials = user?.fullName?.split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase() || "CS";
+  return <aside className="side-nav flex flex-col" aria-label="Main navigation">
+    <div className="h-14 px-4 flex items-center gap-2 border-b border-[var(--border-subtle)]">
+      <Shield size={18} className="text-[var(--accent-blue)]" aria-hidden /><span className="font-semibold tracking-wide">CloudSentinel</span>
+    </div>
+    <nav className="p-2 flex-1 side-list">
+      {NAV.map((n) => n.group
+        ? <div key={n.group} role="group" aria-label={n.group}>
+            <div className="side-group flex items-center gap-2"><n.icon size={13} aria-hidden />{n.group}</div>
+            {n.items.map((i) => <Item key={i.to} item={i} current={current} sub />)}
           </div>
-        </div>
-        <NavLink
-          to="/settings"
-          className="flex items-center gap-2 p-2 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-sm"
-        >
-          <Settings size={16} />
-          Settings
-        </NavLink>
-        <button
-          onClick={logout}
-          className="w-full mt-2 text-sm rounded-md border border-[var(--border)] py-2 hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center gap-2"
-        >
-          <LogOut size={14} />
-          Logout
-        </button>
+        : <Item key={n.to} item={n} current={current} />)}
+    </nav>
+    <div className="p-3 border-t border-[var(--border-subtle)] space-y-2">
+      <div className="flex items-center gap-2">
+        <div className="w-8 h-8 rounded-full bg-[var(--accent-blue)] text-white grid place-items-center text-xs font-semibold" aria-hidden>{initials}</div>
+        <div className="min-w-0"><p className="text-xs truncate">{user?.fullName || "Signed in"}</p><p className="text-[11px] text-[var(--text-secondary)] truncate">{user?.email}</p></div>
       </div>
-    </aside>
-  );
+      <div className="flex gap-2">
+        <NavLink to="/settings" className="secondary-btn text-xs py-1.5 flex-1 inline-flex items-center justify-center gap-1.5"><Settings size={13} aria-hidden />Settings</NavLink>
+        <button onClick={logout} className="secondary-btn text-xs py-1.5 flex-1 inline-flex items-center justify-center gap-1.5"><LogOut size={13} aria-hidden />Log out</button>
+      </div>
+    </div>
+  </aside>;
 }
