@@ -47,7 +47,7 @@ async function importAssessments(db,userId) {
  }
  return inserted;
 }
-function buildCompliance(findings,projects=[],targets=[],observations=[],f={},assessmentFindings=findings) {
+function buildCompliance(findings,projects=[],targets=[],observations=[],f={},assessmentFindings=findings,scans=null) {
  findings=require('./complianceResult').uniqueFindings(findings);
  const version=f.owaspVersion||'2021';
  const framework=`OWASP Top 10:${version}`;
@@ -74,10 +74,12 @@ function buildCompliance(findings,projects=[],targets=[],observations=[],f={},as
   return {...control,status,bySeverity:severityCounts(matched),assessment:status==='FAIL'?'FAILED':status==='PASS'?'PASSED':status,findings:scoped.reduce((n,c)=>n+c.findings,0),projects:scoped.map(c=>({id:c.project_id,name:c.project_name,status:c.status})),
    assessedAt:scoped.map(c=>c.assessedAt).filter(Boolean).sort((a,b)=>new Date(b)-new Date(a))[0]||null};
  });
- const evaluation=require('./complianceResult').result(assessmentFindings,projects,owasp,projectControls);
+ const evaluation=require('./complianceResult').result(assessmentFindings,projects,owasp,projectControls,scans);
+ const {passRate}=require('./complianceResult');
  const assessedControls=evaluation.benchmark;
  for(const c of controls){const slots=assessedControls.filter(x=>x.id===c.id);c.projects=slots.map(x=>({id:x.project_id,name:x.project_name,status:x.status}));c.status=combine(slots.map(x=>x.status));c.assessment=c.status==='FAIL'?'FAILED':c.status==='PASS'?'PASSED':c.status;}
- for(const c of owasp){c.status=combine(evaluation.owaspSlots.filter(x=>x.id===c.id).map(x=>x.status));}
+ for(const c of owasp){const slots=evaluation.owaspSlots.filter(x=>x.id===c.id);c.status=combine(slots.map(x=>x.status));Object.assign(c,passRate(slots),{coveringSources:slots[0]?.coveringSources||[]});}
+ for(const c of controls){Object.assign(c,passRate(evaluation.benchmark.filter(x=>x.id===c.id).map(x=>({...x,reason:x.status==='NOT_ASSESSED'?(c.check?'No recorded check result for this control in the latest IaC scan':'No automated check exists for this control'):null}))));}
  const associations=['CIS-3','CIS-4','CIS-16'].map(id=>{
   const matched=evaluation.unique.filter(row=>row.mappings.some(m=>m.frameworkId==='cis-controls-v8'&&m.id===id));
   const mapping=matched.flatMap(row=>row.mappings).find(m=>m.frameworkId==='cis-controls-v8'&&m.id===id);
@@ -108,6 +110,8 @@ async function loadCompliance(db,userId,findings,projects,f) {
  const observations=(await db.query(`WITH latest AS (${latest}) SELECT a.*,t.resource,l.project_id,l.scanned_at,l.scan_id FROM governance_control_assessments a JOIN governance_configuration_targets t ON t.id=a.target_id JOIN latest l ON l.id=t.governance_scan_id`,s.params)).rows;
  const full=require('./query').selection(userId,{project:f.project,source:f.source,from:f.from,to:f.to});
  const assessmentFindings=(await db.query(full.sql,full.params)).rows;
- return buildCompliance(findings,projects,targets,observations,f,assessmentFindings);
+ // Latest scan per project and core scanner: which OWASP categories each project was actually assessed for.
+ const scans=(await db.query(`SELECT DISTINCT ON (g.project_id,g.source) g.project_id,g.source,g.details_complete FROM governance_scans g JOIN projects p ON p.id=g.project_id WHERE ${s.where} ORDER BY g.project_id,g.source,g.scanned_at DESC,g.id DESC`,s.params)).rows;
+ return buildCompliance(findings,projects,targets,observations,f,assessmentFindings,scans);
 }
 module.exports={refreshMappings,importAssessments,buildCompliance,loadCompliance,revision};
