@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../lib/api';
-import { countdown, bothZones, linkFromSearch, withoutLink, safeLiveUrl, linkRefusal } from '../utils/autoDeploy';
+import { countdown, bothZones, linkFromSearch, withoutLink, safeLiveUrl, linkRefusal, sharedEnvironmentText, liveUrlView, healthText } from '../utils/autoDeploy';
 
 // Auto deploy (docs/auto-deploy.md): confirm the architecture once, then every push that passes the gates deploys
 // automatically; shows the live load-balancer URL; destroy at any time. Renders nothing when the backend has auto
@@ -72,9 +72,10 @@ export default function AutoDeployPanel({ projectId, onLinkProject }) {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
   useEffect(() => { // refresh while something is in progress
     const s = state?.deployment;
-    if (!(['DEPLOYING', 'DESTROYING'].includes(s?.status) || (s?.status === 'ACTIVE' && !s.liveUrl))) return undefined;
+    const busyShared = ['creating', 'destroying'].includes(state?.sharedEnvironment?.status);
+    if (!(busyShared || ['DEPLOYING', 'DESTROYING'].includes(s?.status) || (s?.status === 'ACTIVE' && (!s.liveUrl || s.health?.status === 'pending')))) return undefined;
     const t = setInterval(load, 10000); return () => clearInterval(t);
-  }, [state?.deployment?.status, state?.deployment?.liveUrl, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state?.deployment?.status, state?.deployment?.liveUrl, state?.deployment?.health?.status, state?.sharedEnvironment?.status, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function run(request, done) {
     setBusy(true); setError('');
@@ -105,11 +106,13 @@ export default function AutoDeployPanel({ projectId, onLinkProject }) {
     {!state.autoMode && <p className="text-sm text-slate-400">Off for this project. It needs Promote target "eks" with approval "auto_after_gates".</p>}
     <p>Latest pipeline run: {run_ ? `#${run_.id} ${run_.status} • ${run_.gatesPassed ? 'all gates passed' : `not deployable: ${run_.reason}`}` : 'none yet'}</p>
     {!state.operatorReady && <p className="text-amber-300 text-sm">Automatic deployment is disabled by the operator.</p>}
+    {sharedEnvironmentText(state) && <p className={`text-sm ${state.sharedEnvironment?.status === 'failed' ? 'text-amber-300' : 'text-slate-300'}`}>{sharedEnvironmentText(state)}</p>}
     {!state.costCapSet && <p className="text-amber-300 text-sm">INFRA_MAX_HOURLY_COST is invalid; automatic deployment is refused.</p>}
     {state.confirmation && <p className="text-sm text-slate-400">Architecture confirmed ({state.confirmation.architecture}) {bothZones(state.confirmation.confirmedAt)}: pushes that pass every gate deploy automatically.</p>}
     {d && <div className="space-y-1">
       {open && safeLiveUrl(d.liveUrl) && <p>Live URL: <a className="text-emerald-300 underline break-all" href={safeLiveUrl(d.liveUrl)} target="_blank" rel="noopener noreferrer">{safeLiveUrl(d.liveUrl)}</a></p>}
-      {d.status === 'ACTIVE' && !d.liveUrl && <p className="text-sm text-slate-400">Waiting for the load balancer address…</p>}
+      {liveUrlView(d).status === 'pending' && <p className="text-sm text-slate-400">{liveUrlView(d).text}</p>}
+      {d.status === 'ACTIVE' && healthText(d.health) && <p className={`text-sm ${d.health.status === 'healthy' ? 'text-emerald-300' : 'text-amber-300'}`}>{healthText(d.health)}</p>}
       <p>Deployment: <strong>{d.status}</strong>{d.architecture ? ` • ${d.architecture}` : ''}{d.estimatedHourlyCost !== null ? ` • about USD ${d.estimatedHourlyCost.toFixed(3)} per hour` : ''}</p>
       {open && d.expiresAt && <p>Auto-destroy: {bothZones(d.expiresAt)} ({countdown(d.expiresAt, now)})</p>}
       {d.destroyedAt && <p className="text-sm text-slate-400">Destroyed {bothZones(d.destroyedAt)}</p>}

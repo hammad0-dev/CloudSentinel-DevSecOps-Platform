@@ -54,3 +54,20 @@ test('the project of an emailed link is read from ?project=', async () => {
   assert.equal(projectFromSearch(`?project=29&link=${TOKEN}`), '29');
   for (const bad of ['', '?project=', '?project=0', '?project=-3', '?project=29abc', '?project=1e400']) assert.equal(projectFromSearch(bad), '', bad);
 });
+
+test('Cloud page: "Shared environment: creating", live URL "pending" (never empty) and health text', async () => {
+  const { sharedEnvironmentText, liveUrlView, healthText } = await import('./autoDeploy.js');
+  assert.equal(sharedEnvironmentText({ sharedEnvironment: { status: 'creating' } }), 'Shared environment: creating (about 20 to 30 minutes), then your project is deployed');
+  assert.match(sharedEnvironmentText({ sharedEnvironment: { status: 'not running' }, deployment: { status: 'DEPLOYING', sharedEnv: 'creating' } }), /^Shared environment: creating/);
+  assert.equal(sharedEnvironmentText({ sharedEnvironment: { status: 'running' } }), 'Shared environment: running');
+  assert.match(sharedEnvironmentText({ sharedEnvironment: { status: 'failed', phase: 'platform' } }), /failed at platform; the next deployment continues from there/);
+  assert.equal(sharedEnvironmentText({}), null);
+  assert.deepEqual(liveUrlView({ status: 'ACTIVE', liveUrl: null }), { status: 'pending', url: null, text: 'Live URL: pending (waiting for the load balancer address)' });
+  assert.deepEqual(liveUrlView({ status: 'ACTIVE', liveUrl: 'javascript:alert(1)' }).status, 'pending', 'an unsafe value is never shown');
+  assert.deepEqual(liveUrlView({ status: 'ACTIVE', liveUrl: 'http://k8s-x.elb.example.com' }), { status: 'ready', url: 'http://k8s-x.elb.example.com', text: null });
+  assert.equal(liveUrlView({ status: 'DESTROYED', liveUrl: null }).status, null);
+  assert.equal(healthText({ status: 'healthy', detail: 'HTTP 200', checkedAt: '2026-11-29T04:00:00Z' }), 'Health: healthy (HTTP 200, checked 2026-11-29 04:00 UTC (09:00 Asia/Karachi))');
+  assert.equal(healthText({ status: 'pending', detail: 'waiting for the load balancer address' }), 'Health: pending (waiting for the load balancer address)');
+  assert.equal(healthText({ status: 'unhealthy', detail: 'HTTP 503' }), 'Health: not healthy yet (HTTP 503)');
+  assert.equal(healthText(null), null);
+});

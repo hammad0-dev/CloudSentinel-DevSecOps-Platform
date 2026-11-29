@@ -68,3 +68,29 @@ export function projectFromSearch(search) {
   const id = Number(new URLSearchParams(search || '').get('project'));
   return Number.isSafeInteger(id) && id > 0 ? String(id) : '';
 }
+
+// "Shared environment: creating" line for the Auto deploy panel, from GET /auto-deploy/:id/status. null = nothing to say.
+export function sharedEnvironmentText(state) {
+  const s = state?.sharedEnvironment;
+  const d = state?.deployment;
+  const status = d?.status === 'DEPLOYING' && d?.sharedEnv === 'creating' ? 'creating' : s?.status;
+  if (!status) return null;
+  const text = { creating: 'creating (about 20 to 30 minutes), then your project is deployed', running: 'running', 'not running': 'not running; it is created automatically for the next deployment', destroying: 'being destroyed (no deployment uses it)', failed: `failed${s?.phase ? ` at ${s.phase}` : ''}; the next deployment continues from there` }[status] || status;
+  return `Shared environment: ${text}`;
+}
+
+// Live URL state: never empty. { status: 'ready' | 'pending' | null, url, text }.
+export function liveUrlView(deployment) {
+  if (!deployment || deployment.status !== 'ACTIVE') return { status: null, url: null, text: null };
+  const url = safeLiveUrl(deployment.liveUrl);
+  if (url) return { status: 'ready', url, text: null };
+  return { status: 'pending', url: null, text: 'Live URL: pending (waiting for the load balancer address)' };
+}
+
+// Health of the live URL: "Health: healthy (HTTP 200, checked 2026-...)".
+export function healthText(health) {
+  if (!health?.status) return null;
+  const label = { healthy: 'healthy', unhealthy: 'not healthy yet', pending: 'pending' }[health.status] || 'unknown';
+  const detail = [health.detail, health.checkedAt ? `checked ${bothZones(health.checkedAt)}` : null].filter(Boolean).join(', ');
+  return `Health: ${label}${detail ? ` (${detail})` : ''}`;
+}
