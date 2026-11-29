@@ -31,3 +31,26 @@ test('safeLiveUrl allows only a plain http(s)://host[:port] link', () => {
   assert.equal(safeLiveUrl('http://203.0.113.7:8080'), 'http://203.0.113.7:8080');
   for (const bad of ['javascript:alert(1)', 'http://x.example/"><script>', 'data:text/html,x', null, '']) assert.equal(safeLiveUrl(bad), null);
 });
+
+test('link refusals map to plain language by code, then by message; unknown refusals show the server message', async () => {
+  const { linkRefusal } = await import('./autoDeploy.js');
+  assert.match(linkRefusal(409, { error: 'shared EKS environment not running', code: 'SHARED_ENV_DOWN' }), /shared deployment environment is not running.*waits until the environment is up/s);
+  assert.match(linkRefusal(409, { error: 'shared EKS environment not running' }), /not running/, 'without a code too');
+  assert.match(linkRefusal(409, { error: 'Cannot confirm: the latest pipeline run (#7) ended with FAILED', code: 'RUN_NOT_ELIGIBLE' }), /not eligible/);
+  assert.match(linkRefusal(409, { error: 'Cannot confirm: the latest pipeline run (#7) did not pass SAST' }), /not eligible/);
+  assert.match(linkRefusal(410, { error: 'This link was already used', code: 'LINK_UNUSABLE' }), /already used or has expired/);
+  assert.match(linkRefusal(410, { error: 'This link has expired' }), /already used or has expired/);
+  assert.match(linkRefusal(409, { error: 'INFRA_MAX_HOURLY_COST is invalid; automatic deployment is refused', code: 'COST_CAP' }), /cost cap/);
+  assert.match(linkRefusal(409, { error: 'estimated cost USD 3.000 per hour is over the cap of USD 2.000' }), /cost cap/);
+  assert.match(linkRefusal(403, { error: 'This link belongs to another user', code: 'NOT_OWNER' }), /Only the owner/);
+  assert.match(linkRefusal(404, { error: 'Project not found' }), /Only the owner/);
+  assert.equal(linkRefusal(409, { error: 'This project already has a deployment (ACTIVE); destroy it first' }), 'This project already has a deployment (ACTIVE); destroy it first');
+  assert.match(linkRefusal(500, {}), /HTTP 500/);
+  assert.match(linkRefusal(undefined, undefined), /could not be reached/);
+});
+
+test('the project of an emailed link is read from ?project=', async () => {
+  const { projectFromSearch } = await import('./autoDeploy.js');
+  assert.equal(projectFromSearch(`?project=29&link=${TOKEN}`), '29');
+  for (const bad of ['', '?project=', '?project=0', '?project=-3', '?project=29abc', '?project=1e400']) assert.equal(projectFromSearch(bad), '', bad);
+});

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../lib/api';
-import { countdown, bothZones, linkFromSearch, withoutLink, safeLiveUrl } from '../utils/autoDeploy';
+import { countdown, bothZones, linkFromSearch, withoutLink, safeLiveUrl, linkRefusal } from '../utils/autoDeploy';
 
 // Auto deploy (docs/auto-deploy.md): confirm the architecture once, then every push that passes the gates deploys
 // automatically; shows the live load-balancer URL; destroy at any time. Renders nothing when the backend has auto
@@ -24,9 +24,35 @@ function Dialog({ title, children, confirmLabel, danger, busy, onConfirm, onCanc
   </div>;
 }
 
-export default function AutoDeployPanel({ projectId }) {
+// Dialog for an emailed link. result: null (not used yet), { ok: true } or { ok: false, message }. After a result the
+// dialog stays open with only a Close button, so the outcome cannot be missed.
+export function LinkDialog({ link, busy, result, onConfirm, onClose }) {
+  const destroy = link.action === 'destroy';
+  const title = destroy ? `Destroy the deployment of project #${link.projectId}?` : `Confirm the architecture of project #${link.projectId}?`;
+  return <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <div className="card p-5 max-w-lg w-full space-y-3 bg-[#0b1220] border border-[#1e2d4a]">
+      <h4 className="font-bold">{title}</h4>
+      <div className="text-sm space-y-2">
+        <p>{destroy ? 'The app, its load balancer and the project infrastructure (registry, IAM role, log group, secret) are removed. The shared cluster is not affected.' : 'CloudSentinel will plan, check and apply the project infrastructure and deploy the app automatically, then destroy it when the timer expires.'}</p>
+        {!result && <p className="text-slate-400">This link works once and expires {bothZones(link.expiresAt)}.</p>}
+        {result?.ok && <p role="status" className="text-emerald-300 font-semibold">{destroy ? 'Deployment destroyed' : 'Deployment started'}</p>}
+        {result?.ok && !destroy && <p className="text-slate-400">Progress and the live URL appear on this page; you also get an email when it is ready.</p>}
+        {result && !result.ok && <p role="alert" className="text-red-400">{result.message}</p>}
+      </div>
+      <div className="flex gap-3 justify-end">
+        {result ? <button className={btn} onClick={onClose}>Close</button> : <>
+          <button className={btn} disabled={busy} onClick={onClose}>Cancel</button>
+          <button className={`${btn} ${destroy ? 'border-red-500 text-red-300' : 'border-emerald-500 text-emerald-300'}`} disabled={busy} onClick={onConfirm}>{busy ? 'Working…' : destroy ? 'Destroy my deployment' : 'Confirm and deploy'}</button>
+        </>}
+      </div>
+    </div>
+  </div>;
+}
+
+// onLinkProject(id): called with the project of an emailed link, so the page can load that project behind the dialog.
+export default function AutoDeployPanel({ projectId, onLinkProject }) {
   const [state, setState] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState(null), [link, setLink] = useState(null), [now, setNow] = useState(Date.now());
+  const [dialog, setDialog] = useState(null), [link, setLink] = useState(null), [linkResult, setLinkResult] = useState(null), [now, setNow] = useState(Date.now());
 
   // Emailed link: read once, remove the token from the address bar, describe it (no action).
   useEffect(() => {
@@ -34,7 +60,7 @@ export default function AutoDeployPanel({ projectId }) {
     if (!found) return;
     window.history.replaceState(null, '', `${window.location.pathname}${withoutLink(window.location.search)}`);
     api.post('/auto-deploy/links/describe', { token: found.token })
-      .then(r => setLink({ token: found.token, ...r.data }))
+      .then(r => { setLink({ token: found.token, ...r.data }); if (r.data?.projectId) onLinkProject?.(String(r.data.projectId)); })
       .catch(e => { if (e.response?.status !== 404 || e.response?.data?.error !== 'Auto deploy is disabled') setError(errorOf(e, 'This link cannot be used')); });
   }, []);
 
@@ -58,14 +84,16 @@ export default function AutoDeployPanel({ projectId }) {
   }
   const confirm = () => run(() => api.post(`/auto-deploy/${projectId}/confirm`, {}, { timeout: 120000 }));
   const destroy = () => run(() => api.post(`/auto-deploy/${projectId}/destroy`, {}, { timeout: 1800000 }));
-  const useLink = () => run(() => api.post('/auto-deploy/links/use', { token: link.token }, { timeout: 1800000 }), () => setLink(null));
-
-  const linkDialog = link && <Dialog title={link.action === 'destroy' ? `Destroy the deployment of project #${link.projectId}?` : `Confirm the architecture of project #${link.projectId}?`}
-    confirmLabel={link.action === 'destroy' ? 'Destroy my deployment' : 'Confirm and deploy'} danger={link.action === 'destroy'} busy={busy}
-    onConfirm={useLink} onCancel={() => setLink(null)}>
-    <p>{link.action === 'destroy' ? 'The app, its load balancer and the project infrastructure (registry, IAM role, log group, secret) are removed. The shared cluster is not affected.' : 'CloudSentinel will plan, check and apply the project infrastructure and deploy the app automatically, then destroy it when the timer expires.'}</p>
-    <p className="text-slate-400">This link works once and expires {bothZones(link.expiresAt)}.</p>
-  </Dialog>;
+  // Every non-2xx answer is shown in the dialog (it stays open); success shows "Deployment started".
+  async function useLink() {
+    setBusy(true);
+    try { await api.post('/auto-deploy/links/use', { token: link.token }, { timeout: 1800000 }); setLinkResult({ ok: true }); }
+    catch (e) { setLinkResult({ ok: false, message: linkRefusal(e.response?.status, e.response?.data) }); }
+    finally { setBusy(false); }
+    await load();
+  }
+  const closeLink = () => { setLink(null); setLinkResult(null); };
+  const linkDialog = link && <LinkDialog link={link} busy={busy} result={linkResult} onConfirm={useLink} onClose={closeLink}/>;
 
   if (!projectId || !state || state.hidden) return linkDialog || null;
   if (state.failed) return <section className="card p-5"><h3 className="font-bold">Auto deploy</h3><p role="alert">{state.failed}</p>{linkDialog}</section>;
