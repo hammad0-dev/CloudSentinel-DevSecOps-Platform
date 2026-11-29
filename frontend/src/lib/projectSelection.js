@@ -45,19 +45,21 @@ function setUrlProject(projectId) {
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
-let cache = null; // { userId, at, projects } for 30 s so page switches do not refetch the list
+let cache = null; // { key, at, projects } for 30 s so page switches do not refetch the list
 
-// useProjectSelection({ allowAll, userId, syncUrl }) -> { projects, projectId, project, setProjectId, loading, error, reload }
-export function useProjectSelection({ allowAll = false, userId, syncUrl = true } = {}) {
-  const [projects, setProjects] = useState(() => (cache && cache.userId === userId ? cache.projects : []));
-  const [loading, setLoading] = useState(!(cache && cache.userId === userId));
+// useProjectSelection({ allowAll, userId, syncUrl, endpoint }) -> { projects, projectId, project, setProjectId, loading, error, reload }
+// endpoint: "/projects" (own projects) or "/secrets/projects" (own + shared read-only, with a role per project).
+export function useProjectSelection({ allowAll = false, userId, syncUrl = true, endpoint = "/projects" } = {}) {
+  const key = `${userId ?? "anonymous"}|${endpoint}`;
+  const [projects, setProjects] = useState(() => (cache && cache.key === key ? cache.projects : []));
+  const [loading, setLoading] = useState(!(cache && cache.key === key));
   const [error, setError] = useState("");
   const [projectId, setSelected] = useState("");
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
-    const fresh = cache && cache.userId === userId && Date.now() - cache.at < 30000 && revision === 0;
+    const fresh = cache && cache.key === key && Date.now() - cache.at < 30000 && revision === 0;
     const apply = (list) => {
       setProjects(list);
       setSelected(resolveSelection({ projects: list, fromUrl: urlProject(), stored: readStored(userId), allowAll }));
@@ -65,11 +67,11 @@ export function useProjectSelection({ allowAll = false, userId, syncUrl = true }
     };
     if (fresh) { apply(cache.projects); return () => { active = false; }; }
     setLoading(true); setError("");
-    api.get("/projects")
-      .then((r) => { if (!active) return; const list = r.data?.projects || []; cache = { userId, at: Date.now(), projects: list }; apply(list); })
+    api.get(endpoint)
+      .then((r) => { if (!active) return; const list = r.data?.projects || []; cache = { key, at: Date.now(), projects: list }; apply(list); })
       .catch((e) => { if (!active) return; setError(e.response?.data?.error || "Unable to load your projects."); setProjects([]); setLoading(false); });
     return () => { active = false; };
-  }, [userId, allowAll, revision]);
+  }, [key, allowAll, revision]);
 
   const setProjectId = (next) => {
     const value = next ? String(next) : ALL;

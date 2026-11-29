@@ -99,7 +99,7 @@ export function ProjectSelector({ selection, allowAll = false, label = "Project"
     <select aria-label={label} className="input min-w-[12rem]" value={projectId} disabled={loading && !projects.length} onChange={(e) => setProjectId(e.target.value)}>
       {allowAll ? <option value="">All my projects</option> : null}
       {!allowAll && !projects.length ? <option value="">{loading ? "Loading projects…" : "No projects"}</option> : null}
-      {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.role === "member" ? " (shared, read-only)" : ""}</option>)}
     </select>
   </label>;
 }

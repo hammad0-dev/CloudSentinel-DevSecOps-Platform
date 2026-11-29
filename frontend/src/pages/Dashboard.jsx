@@ -10,10 +10,9 @@ import { Activity, AlertOctagon, ExternalLink, GitBranch, ShieldCheck } from "lu
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useProjectSelection } from "../lib/projectSelection";
-import { Card, Empty, ErrorState, Kpi, KpiGrid, Loading, PageHeader, ProjectSelector, SelectionGate, SeverityStrip, StatusPill, Table, ago, errorText } from "../components/ui";
-import { deploymentView, latestRuns, runStatus, scoreTone, severityCounts } from "../utils/views";
+import { Card, Empty, ErrorState, Kpi, KpiGrid, Loading, PageHeader, ProjectSelector, SelectionGate, SeverityBadge, SeverityStrip, StatusPill, Table, ago, errorText } from "../components/ui";
+import { boardRows, runStatus, scoreTone, severityCounts } from "../utils/views";
 
-const MAX_PROJECTS = 12;
 const SOURCE = { ACTIVE_DAST: "Active DAST", DEPENDENCY: "Dependencies", IAC: "IaC", IMAGE: "Container image" };
 
 export function LiveUrl({ view }) {
@@ -61,6 +60,7 @@ export function DashboardView({ summary, rows, runs, scoped }) {
         columns={[
           { key: "name", label: "Project", render: (r) => <Link className="font-medium hover:underline" to={`/projects/${r.project.id}`}>{r.project.name}</Link> },
           { key: "run", label: "Latest run", render: (r) => { if (r.pipelinesError) return <span className="text-[var(--text-tertiary)]">Unavailable</span>; const p = r.pipelines?.[0]; const s = runStatus(p?.status); return <span className="inline-flex items-center gap-2"><StatusPill tone={s.tone}>{s.label}</StatusPill>{p ? <span className="text-xs text-[var(--text-tertiary)]">{ago(p.started_at)}</span> : null}</span>; } },
+          { key: "open", label: "Open findings", render: (r) => (r.openFindings ? <span className="flex flex-wrap gap-1">{r.openFindings.total ? ["CRITICAL", "HIGH", "MEDIUM", "LOW"].filter((k) => r.openFindings[k]).map((k) => <SeverityBadge key={k} severity={k} count={r.openFindings[k]} />) : <span className="text-xs text-[var(--text-tertiary)]">None open</span>}</span> : <span className="text-xs text-[var(--text-tertiary)]">Not reported</span>) },
           { key: "deploy", label: "Deployment", render: (r) => <StatusPill tone={r.deploy.tone}>{r.deploy.label}</StatusPill> },
           { key: "url", label: "Live URL", render: (r) => <LiveUrl view={r.deploy} /> },
           { key: "results", label: "Results", render: (r) => <span className="flex flex-wrap gap-2 text-xs">{resultLinks(r.project.id).map(([l, to]) => <Link key={l} className="text-[var(--accent-blue)] hover:underline" to={to}>{l}</Link>)}</span> },
@@ -74,25 +74,20 @@ export default function Dashboard() {
   const selection = useProjectSelection({ allowAll: true, userId: user?.id });
   const { projects, projectId } = selection;
   const [summary, setSummary] = useState(null), [summaryError, setSummaryError] = useState("");
-  const [perProject, setPerProject] = useState({}), [loading, setLoading] = useState(true), [revision, setRevision] = useState(0);
+  const [board, setBoard] = useState(null), [boardError, setBoardError] = useState(""), [loading, setLoading] = useState(true), [revision, setRevision] = useState(0);
 
+  // Two requests per page: GET /governance/summary (score, findings) and GET /projects/summary (every project's
+  // latest run, open findings and deployment).
   const load = useCallback(async (signal) => {
-    setLoading(true); setSummaryError("");
-    const scope = projectId ? projects.filter((p) => String(p.id) === projectId) : projects.slice(0, MAX_PROJECTS);
+    setLoading(true); setSummaryError(""); setBoardError("");
     await api.post("/governance/sync", {}, { signal }).catch(() => null); // imports the latest stored scans; the summary still loads without it
-    const [s, rows] = await Promise.all([
+    const [s, b] = await Promise.all([
       api.get("/governance/summary", { params: { status: "OPEN", project: projectId || undefined }, signal }).then((r) => r.data).catch((e) => { if (!signal.aborted) setSummaryError(errorText(e, "Findings summary unavailable.")); return null; }),
-      Promise.all(scope.map(async (p) => {
-        const [pipes, deploy] = await Promise.all([
-          api.get(`/projects/${p.id}/pipelines`, { signal }).then((r) => ({ pipelines: r.data.pipelines || [] })).catch(() => ({ pipelines: [], pipelinesError: true })),
-          api.get(`/auto-deploy/${p.id}/status`, { signal }).then((r) => r.data).catch((e) => (e.response?.status === 404 ? { hidden: true } : null)),
-        ]);
-        return [p.id, { project: p, ...pipes, deploy: deploymentView(deploy) }];
-      })),
+      api.get("/projects/summary", { signal }).then((r) => r.data).catch((e) => { if (!signal.aborted) setBoardError(errorText(e, "Project status unavailable.")); return null; }),
     ]);
     if (signal.aborted) return;
-    setSummary(s); setPerProject(Object.fromEntries(rows)); setLoading(false);
-  }, [projects, projectId]);
+    setSummary(s); setBoard(b); setLoading(false);
+  }, [projectId]);
 
   useEffect(() => {
     if (selection.loading || !projects.length) return undefined;
@@ -101,14 +96,15 @@ export default function Dashboard() {
     return () => c.abort();
   }, [load, selection.loading, projects.length, revision]);
 
-  const rows = Object.values(perProject);
+  const { rows, runs } = boardRows(board, projectId);
   return <div className="space-y-4">
-    <PageHeader title="Security overview" subtitle={projectId ? `Project: ${selection.project?.name || ""}` : `Your ${projects.length} project${projects.length === 1 ? "" : "s"}${projects.length > MAX_PROJECTS && !projectId ? ` (status shown for the ${MAX_PROJECTS} newest)` : ""}`}
+    <PageHeader title="Security overview" subtitle={projectId ? `Project: ${selection.project?.name || ""}` : `Your ${projects.length} project${projects.length === 1 ? "" : "s"}`}
       selector={<ProjectSelector selection={selection} allowAll />}
       actions={<><Link className="secondary-btn" to="/findings">All findings</Link><button className="secondary-btn" disabled={loading} onClick={() => setRevision((n) => n + 1)}>Refresh</button></>} />
     <SelectionGate selection={selection} needProject={false}>
       {summaryError ? <ErrorState message={summaryError} onRetry={() => setRevision((n) => n + 1)} /> : null}
-      {loading && !rows.length ? <Loading label="Loading security status…" rows={4} /> : rows.length || summary ? <DashboardView summary={summary} rows={rows} runs={latestRuns(perProject)} scoped={projectId} /> : <Empty title="Nothing to show" />}
+      {boardError ? <ErrorState message={boardError} onRetry={() => setRevision((n) => n + 1)} /> : null}
+      {loading && !board && !summary ? <Loading label="Loading security status…" rows={4} /> : rows.length || summary ? <DashboardView summary={summary} rows={rows} runs={runs} scoped={projectId} /> : <Empty title="Nothing to show" />}
     </SelectionGate>
   </div>;
 }

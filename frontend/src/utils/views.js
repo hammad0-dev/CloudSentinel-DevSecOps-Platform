@@ -45,6 +45,20 @@ export function deploymentView(status) {
   return { label, tone, liveUrl, liveText, health, expiresAt: d.expiresAt || null, status: d.status, sharedEnv: status.sharedEnvironment?.status || null };
 }
 
+// GET /projects/summary -> the dashboard's project rows and latest runs (scoped to one project when selected).
+export function boardRows(board, projectId = "") {
+  if (!board) return { rows: [], runs: [] };
+  const keep = (id) => !projectId || String(id) === String(projectId);
+  const rows = (board.projects || []).filter((p) => keep(p.id)).map((p) => ({
+    project: { id: p.id, name: p.name },
+    pipelines: p.latestRun ? [{ id: p.latestRun.id, status: p.latestRun.status, started_at: p.latestRun.startedAt, triggered_by: p.latestRun.triggeredBy }] : [],
+    openFindings: p.openFindings ?? null,
+    deploy: deploymentView(p.deployment === null ? null : { deployment: p.deployment?.status === "NONE" ? null : p.deployment }),
+  }));
+  const runs = (board.latestRuns || []).filter((r) => keep(r.projectId)).map((r) => ({ project: { id: r.projectId, name: r.projectName }, run: { id: r.id, status: r.status, triggered_by: r.triggeredBy, started_at: r.startedAt } }));
+  return { rows, runs };
+}
+
 // Latest runs across projects: [{ project, run }] newest first.
 export function latestRuns(byProject, limit = 8) {
   return Object.entries(byProject || {})
@@ -79,7 +93,8 @@ export function stageRows(report, { pipeline, promote } = {}) {
     return { name, status, tone, durationMs: st?.durationMs ?? null, findings: total === undefined || total === null ? null : Number(total),
       critical: scan ? Number(scan.critical || 0) : null, high: scan ? Number(scan.high || 0) : null, testEnvironment: st?.testEnvironment || null };
   });
-  if (promote) rows.push({ name: "Promote", status: promote.status, tone: promoteTone(promote.raw), durationMs: null, findings: null, detail: promote.detail });
+  const promoteStage = stages.find((s) => s.stage === "Promote");
+  if (promote) rows.push({ name: "Promote", status: promote.status, tone: promoteTone(promote.raw), durationMs: promoteStage?.durationMs ?? null, findings: null, detail: promote.detail });
   return rows;
 }
 function promoteTone(raw) {
