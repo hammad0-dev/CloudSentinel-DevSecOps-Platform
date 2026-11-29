@@ -49,24 +49,106 @@ and the reports at `/reports`.
   - SAST "Files Scanned" was calculated as issues × 1.8. It is replaced by real severity tiles.
   - IaC "Files Scanned" counted only files that had findings. It is renamed to "Files with findings".
 
-## Not provided by the backend (shown as empty / "not reported")
+## Secrets roles, rotation and policies (FR-20.3-20.6)
 
-| Missing value or endpoint | Where | What the page does now |
+Every secrets endpoint checks the caller's role and returns it. The Secrets page shows only the actions the API
+allows.
+
+| Role | Who | Can |
 |---|---|---|
-| Which secrets each pod receives (`envFrom` / volume references), for example `usedBy` on `GET /cluster/projects/:id/secrets` | Secrets: "Injected into the running container" | Empty state "Not reported by the API" |
-| An endpoint that rotates a secret, for example `POST /secrets/projects/:id/rotate` | Secrets: Rotate | A dialog with the real rotation guide and command from the API; nothing is rotated from the browser |
-| A rotation policy per secret type, for example `PUT /secrets/projects/:id/type-policies` | Secrets: "Rotation policy by secret type" | Sets the policy on every current secret of that type through the per-secret endpoint; secrets created later do not inherit it |
-| A policy endpoint for EKS secrets: `PUT /secrets/projects/:id/policies` checks secrets on Minikube only. EKS rows also have no `policy`, `role`, `canEditPolicies` or `rotation` guide | Secrets on EKS projects | Policy editing is hidden for EKS projects |
-| Roles beyond owner / platform admin | Secrets: role-based access | Actions are shown for owner and admin, and hidden when `canEditPolicies` is false or the policy table is missing |
-| A streaming log endpoint, for example SSE `GET /monitoring/logs/stream` | Monitoring: live log stream | Polls `GET /monitoring/logs` every 5 s for newer lines |
-| When and by whom an alert was acknowledged (`acknowledged_at`, `acknowledged_by`) | Monitoring: alert details | Shows the Acknowledged status and the note only |
-| A per-project status summary, for example `GET /dashboard/projects` | Dashboard: project table | Two requests per project, for the 12 newest projects |
-| Promote stage duration (`promote_result` has no timing) | CI/CD timeline | "—" |
-| The load-balancer hostname, RBAC and usage for EKS projects in `GET /cluster/projects/:id/kubernetes` | Kubernetes on EKS | Load balancer shown as assigned / pending; the live URL comes from the auto-deploy status; usage is on the Monitoring page; no RBAC panel |
-| A pass rate per OWASP category or CIS control | Compliance: category bars | Bars show each category's share of the mapped findings, labelled "not a pass rate" |
+| owner | the project's user | see metadata, set policies and type policies, rotate, add and remove members |
+| admin | an email in `SECRETS_ADMIN_EMAILS` | the same as the owner, on any project |
+| member | a `project_members` row (added by the owner) | see metadata only, with values masked; every write answers 403 |
+| anyone else | | 404 on every endpoint (the project's existence is not disclosed) |
+
+| Endpoint | What it does |
+|---|---|
+| `GET /secrets/projects` | Projects whose secrets the caller can open: their own, plus shared ones marked read-only |
+| `GET /secrets/projects/:id` | Works for both Minikube and EKS projects. Each row has its metadata, the effective policy (its own, or inherited from its type), `role`, `canEditPolicies`, `canRotate` (with the reason when it can't), the last rotation (who and when), and which deployments use it (`usedBy`) |
+| `PUT /secrets/projects/:id/policies` | Sets rotation days and an expiry date. The secret is verified on the cluster where the project runs (Minikube or EKS). Returns `policy`, `role` and `canEditPolicies` |
+| `PUT /secrets/projects/:id/type-policies` | Sets rotation days per Secret type. A secret without its own policy inherits its type's, including secrets created later |
+| `POST /secrets/projects/:id/:name/rotate` | See "Rotation" below |
+| `GET /secrets/projects/:id/injection` | Per Deployment: the secrets its pods receive through `envFrom`, `env valueFrom`, volumes (including projected volumes) and image pull secrets. Names only, never values |
+| `GET`, `POST`, `DELETE /secrets/projects/:id/members[/:userId]` | Read-only members, added by email. Members see the list without emails |
+
+### Rotation
+
+What `POST /secrets/projects/:id/:name/rotate` does depends on how the secret is managed:
+
+- **Plain Kubernetes Secret** (Minikube or EKS):
+  - a new random value is generated for each key;
+  - the values are sent to `kubectl patch --patch-file /dev/stdin`, so they never appear on a command line.
+- **Secret managed by an ExternalSecret:**
+  - `scripts/rotate-secret.sh` writes a new random value per key to the project's own `cloudsentinel/p-<id>/...` secret in AWS Secrets Manager;
+  - the script generates the values itself and passes them to the AWS CLI through a private file;
+  - the ExternalSecret is then annotated `force-sync=<time>`.
+- **After either:** the Deployments that use the secret are restarted.
+- **Refused with 409:**
+  - TLS, service-account, image-pull and Helm secrets;
+  - the RDS-managed database password;
+  - ExternalSecrets that point to another project's secret;
+  - the protected projects 11, 13 and 17.
+- **Recorded:**
+  - who rotated and when goes into `secret_rotations`;
+  - the action is audit-logged as `secret_rotated`, with the key count only.
+- **Never:** a value is never returned, logged or stored.
+- **Writes allowed:** only `patch secret`, `annotate externalsecret force-sync=<n>` and `rollout restart deployment/<name>`, each inside the project's namespace.
+
+### Expiry
+
+When a secret's expiry date is within `SECRETS_EXPIRY_WARN_DAYS` (default 14) or has passed:
+
+- the existing in-app alert is still raised;
+- one email per secret and expiry date goes to the project owner (`secret_expiry_notices`, checked hourly) through the auto-deploy mailer;
+- the email has no values in it.
+
+## Monitoring (FR-19.3, 19.5)
+
+- **Acknowledgement:** acknowledging an alert stores `acknowledged_by` (the user's email) and `acknowledged_at`. The API returns them as `acknowledgedBy` and `acknowledgedAt`.
+- **Audit log:** each acknowledge or resolve is logged as `alert_acknowledged` / `alert_resolved`, without the note text.
+- **Log stream:** `GET /monitoring/logs/stream?projectId=&source=` is a Server-Sent Events stream with the same scoping as `/logs`:
+  - another user's project answers 404;
+  - kyverno logs are admin-only.
+- **How the stream works:** the server polls Loki every 3 s and sends only lines it has not sent before. When Loki fails it sends a `status` frame.
+- **On the page:** the Monitoring page uses the stream. If the stream fails, it polls `/logs` every 5 s and tries the stream again every minute.
+
+## Dashboard summary and Promote duration
+
+- `GET /projects/summary` returns, for each of the caller's projects:
+  - the latest run;
+  - open findings by severity;
+  - the current deployment: status, live URL (or "pending"), health and auto-destroy time.
+
+  It also returns the newest runs across projects.
+- The Dashboard now makes two requests in total (this summary plus `/governance/summary`), and the Projects and Project details pages use the same summary.
+- The Promote stage records `durationMs`. The execution report has a Promote row with its duration, and the CI/CD timeline shows it.
+
+## Pages finished in this round
+
+- **Projects:**
+  - real status per project: latest run, open findings, deployment and live URL;
+  - register and delete with dialogs;
+  - removed: the local "saved for now" fallback that showed projects the server never stored, and the invented "Active" / "Pending" statuses.
+- **Project details:** KPIs, repository, open findings, links to every result page, recent runs and scan history. Opening a project makes it the remembered selection.
+- **Execution report:** a stage timeline (Promote included), KPIs, gates, NEEDS FIX, findings per scanner, and JSON / HTML / print exports.
+- **DAST, Dependency / SBOM and IaC:**
+  - the shared selector and KPI tiles;
+  - before the first scan the counts say "Not reported", not 0;
+  - `alert()` popups are replaced by toasts.
+- **`/findings`, `/analytics`, `/reports`:** the remembered project selector. The URL still drives the query.
+
+## Still not provided
+
+| Missing | Where | What the page does now |
+|---|---|---|
+| The load-balancer hostname, RBAC and usage for EKS in `GET /cluster/projects/:id/kubernetes` | Kubernetes on EKS | Load balancer shown as assigned / pending; the URL comes from the auto-deploy status |
+| A pass rate per OWASP category or CIS control | Compliance | Bars show each category's share of the mapped findings |
 | Search with several terms in `GET /governance/findings` | Secrets: hardcoded secrets | Five single-term searches merged on the page |
+| Projects shared with members on pages other than Secrets | Every other page | Members see shared projects on the Secrets page only; the other endpoints remain owner-only |
 
 ## Tests
+
+- Backend: `backend/test/secrets-service.test.js`, `backend/test/monitoring-ack-stream.test.js`, `backend/test/project-summary.test.js` (401 / 403 / 404 for every new endpoint).
 
 - `frontend/src/utils/views.test.js`: the view helpers.
 - `frontend/tests/redesign-render.test.cjs`:
