@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, LineChart, Line, CartesianGrid } from 'recharts';
 import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { useProjectSelection } from '../lib/projectSelection';
+import { ProjectSelector } from '../components/ui';
 import PageHeader from '../components/PageHeader';
 import SeverityBadge from '../components/SeverityBadge';
 import ComplianceOverview from '../components/ComplianceOverview';
@@ -21,6 +24,9 @@ function Chart({title,data,type='bar',label='name'}) {
 }
 export default function GovernanceDashboard() {
  const {pathname}=useLocation();const [params,setParams]=useSearchParams();
+ // Shared, remembered project selector (the URL's ?project= still wins and drives the queries below).
+ const {user}=useAuth()||{};const selection=useProjectSelection({allowAll:true,userId:user?.id,syncUrl:false});
+ useEffect(()=>{if(selection.loading)return;const current=params.get('project')||'';if(current!==selection.projectId){const next=new URLSearchParams(params);if(selection.projectId)next.set('project',selection.projectId);else next.delete('project');next.delete('page');setParams(next,{replace:true});}},[selection.loading,selection.projectId]);
  const [projects,setProjects]=useState([]),[summary,setSummary]=useState(null),[listing,setListing]=useState(null);
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0),[syncInfo,setSyncInfo]=useState(null);
  const [detail,setDetail]=useState(null),[detailLoading,setDetailLoading]=useState(false),[detailError,setDetailError]=useState(''),[detailId,setDetailId]=useState(null);
@@ -56,12 +62,12 @@ export default function GovernanceDashboard() {
  <PageHeader title={tabs.find(t=>t[0]===pathname)?.[1]||'Security Analytics'} subtitle="Stored security evidence across your projects" actions={<button className="secondary-btn" disabled={loading} onClick={refresh}>Refresh stored results</button>}/>
  <nav aria-label="Governance navigation" className="flex gap-2 flex-wrap">{tabs.map(([to,label])=><Link key={to} to={`${to}?${query}`} aria-current={pathname===to?'page':undefined} className={pathname===to?'primary-btn':'secondary-btn'}>{label}</Link>)}</nav>
  <form className="card p-4 flex flex-wrap items-end gap-3" onSubmit={e=>e.preventDefault()} aria-label="Finding filters">
- <label>Project<select aria-label="Project" className="input block" value={params.get('project')||''} onChange={e=>change('project',e.target.value)}><option value="">All projects</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+ <label>Project<span className="block"><ProjectSelector selection={{...selection,setProjectId:v=>{selection.setProjectId(v);change('project',v);}}} allowAll/></span></label>
  {[['severity',severities],['source',sources],['status',statuses]].map(([key,values])=><label key={key} className="capitalize">{key}<select aria-label={key} className="input block" value={params.get(key)||''} onChange={e=>change(key,e.target.value)}><option value="">All {key}</option>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
  <label>Search<input aria-label="Search findings" className="input block" placeholder="Title, CVE or rule" maxLength={200} value={params.get('search')||''} onChange={e=>change('search',e.target.value)}/></label>
  {['from','to'].map(key=><label key={key} className="capitalize">{key} (UTC)<input aria-label={key} type="date" className="input block" value={params.get(key)||''} onChange={e=>change(key,e.target.value)}/></label>)}
  <label>Sort<select aria-label="Sort" className="input block" value={params.get('sort')||'severity'} onChange={e=>change('sort',e.target.value)}><option value="severity">Severity first</option><option value="newest">Newest detection</option><option value="oldest">Oldest detection</option></select></label>
- <button className="secondary-btn" onClick={()=>setParams({})}>Clear filters</button>
+ <button className="secondary-btn" onClick={()=>{selection.setProjectId('');setParams({});}}>Clear filters</button>
  {params.get('mapping')&&<span>Mapping: {params.get('mapping')} <button className="secondary-btn" onClick={()=>change('mapping','')}>Remove</button></span>}
  </form>
  {error&&<div role="alert" className="card p-4 text-red-400">{error} <button onClick={refresh} className="secondary-btn">Retry</button></div>}

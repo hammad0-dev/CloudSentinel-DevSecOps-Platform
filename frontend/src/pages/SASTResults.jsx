@@ -147,7 +147,7 @@ export default function SASTResults({ projectId } = {}) {
             </p>
           )}
           <p className="text-red-300 text-sm font-mono break-all">{fetchError.message}</p>
-          <p className="text-[#64748b] text-xs mt-3">Check the browser DevTools Console and Network tab for the full error details.</p>
+          <p className="text-[var(--text-tertiary)] text-xs mt-3">Check the browser DevTools Console and Network tab for the full error details.</p>
           <button className="primary-btn mt-4" onClick={load}>Retry</button>
         </div>
       </div>
@@ -181,46 +181,46 @@ export default function SASTResults({ projectId } = {}) {
       </KpiGrid>
       <div className="flex flex-wrap items-center gap-2">
         {[["ALL", "All"], ["CRITICAL", "Critical"], ["MAJOR", "High"], ["MINOR", "Medium"], ["INFO", "Info"]].map(([s, label]) => (
-          <button key={s} onClick={() => setSeverityTab(s)} className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-blue-600 border-blue-500" : "border-[#1e2d4a]"}`}>{label}</button>
+          <button key={s} onClick={() => setSeverityTab(s)} className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-[var(--accent-blue)] border-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)]"}`}>{label}</button>
         ))}
         <input className="input w-full md:w-96 ml-auto" placeholder="Search vulnerabilities..." value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-[#64748b] border-b border-[#1e2d4a]">
+        <table className="data-table">
+          <thead className="text-left text-[var(--text-tertiary)] border-b border-[var(--border-subtle)]">
             <tr><th className="p-3">Severity</th><th>Rule ID</th><th>Description</th><th>File</th><th>Line</th><th>Status</th><th>▼</th></tr>
           </thead>
           <tbody>
             {(loading ? [] : filtered).map((v, i) => (
               <Fragment key={`grp-${i}`}>
-                <tr className="border-b border-[#1e2d4a]">
+                <tr className="border-b border-[var(--border-subtle)]">
                   <td className="p-3"><SeverityBadge severity={v.severity} /></td>
                   <td className="font-mono text-xs">{v.rule}</td>
                   <td>{v.message}</td>
-                  <td className="text-blue-400">{v.file_path?.split("/").pop()}</td>
+                  <td className="text-[var(--accent-blue)]">{v.file_path?.split("/").pop()}</td>
                   <td>{v.line_number || "-"}</td>
                   <td>{v.status || "OPEN"}</td>
                   <td><button onClick={() => setExpanded(expanded === i ? null : i)}>▼</button></td>
                 </tr>
                 {expanded === i ? (
-                  <tr className="border-b border-[#1e2d4a]">
-                    <td colSpan={7} className="p-4 bg-[#0a0e1a] space-y-3">
+                  <tr className="border-b border-[var(--border-subtle)]">
+                    <td colSpan={7} className="p-4 bg-[var(--bg-canvas)] space-y-3">
                       <div>
-                        <p className="text-xs text-[#64748b] uppercase tracking-wide mb-1">Finding Description</p>
-                        <p className="text-sm text-[#e2e8f0]">{v.message}</p>
+                        <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wide mb-1">Finding Description</p>
+                        <p className="text-sm text-[var(--text-primary)]">{v.message}</p>
                       </div>
                       <div className="grid md:grid-cols-3 gap-3 text-xs">
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-3">
-                          <p className="text-[#64748b] mb-1">Rule ID</p>
-                          <p className="font-mono text-blue-400">{v.rule || "—"}</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-3">
+                          <p className="text-[var(--text-tertiary)] mb-1">Rule ID</p>
+                          <p className="font-mono text-[var(--accent-blue)]">{v.rule || "—"}</p>
                         </div>
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-3">
-                          <p className="text-[#64748b] mb-1">File</p>
-                          <p className="font-mono text-[#e2e8f0] break-all">{v.file_path || "—"}</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-3">
+                          <p className="text-[var(--text-tertiary)] mb-1">File</p>
+                          <p className="font-mono text-[var(--text-primary)] break-all">{v.file_path || "—"}</p>
                         </div>
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-3">
-                          <p className="text-[#64748b] mb-1">Line Number</p>
-                          <p className="font-mono text-[#e2e8f0]">{v.line_number ?? "—"}</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-3">
+                          <p className="text-[var(--text-tertiary)] mb-1">Line Number</p>
+                          <p className="font-mono text-[var(--text-primary)]">{v.line_number ?? "—"}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-3 text-xs">
@@ -232,13 +232,13 @@ export default function SASTResults({ projectId } = {}) {
                         }`}>
                           {v.severity || "INFO"}
                         </span>
-                        <span className="text-[#64748b]">Status: <span className="text-[#e2e8f0]">{v.status || "OPEN"}</span></span>
+                        <span className="text-[var(--text-tertiary)]">Status: <span className="text-[var(--text-primary)]">{v.status || "OPEN"}</span></span>
                         {ruleDocLink(v.rule) && (
                           <a
                             href={ruleDocLink(v.rule).href}
                             target="_blank"
                             rel="noreferrer"
-                            className="ml-auto text-blue-400 hover:text-blue-300 underline"
+                            className="ml-auto text-[var(--accent-blue)] hover:text-blue-300 underline"
                           >
                             {ruleDocLink(v.rule).label}
                           </a>
@@ -251,7 +251,7 @@ export default function SASTResults({ projectId } = {}) {
             ))}
           </tbody>
         </table>
-        {!loading && filtered.length === 0 ? <p className="p-6 text-center text-[#64748b]">No scan results yet</p> : null}
+        {!loading && filtered.length === 0 ? <p className="p-6 text-center text-[var(--text-tertiary)]">No scan results yet</p> : null}
       </div>
     </div>
   );

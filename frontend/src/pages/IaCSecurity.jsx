@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import { executionResultsApi } from "../utils/executionScan";
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
@@ -5,7 +6,7 @@ import { ShieldAlert, TriangleAlert, FileCode2, ScanSearch } from "lucide-react"
 import PageHeader from "../components/PageHeader";
 import { useAuth } from "../context/AuthContext";
 import { useProjectSelection } from "../lib/projectSelection";
-import { SelectionGate } from "../components/ui";
+import { Kpi, KpiGrid, ProjectSelector, SelectionGate, StatusPill } from "../components/ui";
 import SeverityBadge from "../components/SeverityBadge";
 import liveApi from "../lib/api";
 
@@ -68,7 +69,7 @@ export default function IaCSecurity() {
       const r = await api.get(`/iac/${selected}`);
       setData(r.data);
     } catch (error) {
-      alert(error.response?.data?.error || "IaC scan failed");
+      toast.error(error.response?.data?.error || "IaC scan failed");
       try {
         const r = await api.get(`/iac/${selected}`);
         setData(r.data);
@@ -95,20 +96,11 @@ export default function IaCSecurity() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="IaC Security Scanner"
-        subtitle="Terraform · Docker · Kubernetes · CloudFormation — powered by Trivy"
+        title="IaC results"
+        subtitle="Terraform, Dockerfile and Kubernetes misconfigurations (Trivy)"
         actions={
           <div className="flex items-center gap-3">
-            <select
-              aria-label="Project"
-              className="input"
-              value={selected} disabled={Boolean(executionId)}
-              onChange={(e) => { setSelected(e.target.value); setExpanded(null); setSeverityTab("ALL"); }}
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={String(p.id)}>{p.name}</option>
-              ))}
-            </select>
+            {executionId ? null : <ProjectSelector selection={selection} />}
             <button
               className="primary-btn inline-flex items-center gap-2"
               onClick={runScan}
@@ -124,7 +116,7 @@ export default function IaCSecurity() {
       {/* Scan status banner */}
       {scanStatus === "RUNNING" && (
         <div className="card p-3 border border-blue-500/40 text-blue-300 text-sm flex items-center gap-2">
-          <span className="animate-pulse">⏳</span> IaC scan is running… results will appear automatically.
+          <StatusPill tone="run">Running</StatusPill> IaC scan is running; results appear automatically.
         </div>
       )}
       {scanStatus === "FAILED" && (
@@ -133,23 +125,14 @@ export default function IaCSecurity() {
         </div>
       )}
 
-      {/* Summary cards */}
-      <div className="grid md:grid-cols-5 gap-4">
-        {[
-          { label: "Files with findings", value: filesScanned, icon: FileCode2, cls: "border-[#1e2d4a]" },
-          { label: "Critical",  value: summary.critical ?? 0, icon: ShieldAlert, cls: SEV_COLORS.CRITICAL },
-          { label: "High",      value: summary.high     ?? 0, icon: ShieldAlert, cls: SEV_COLORS.HIGH },
-          { label: "Medium",    value: summary.medium   ?? 0, icon: ShieldAlert, cls: SEV_COLORS.MEDIUM },
-          { label: "Low",       value: summary.low      ?? 0, icon: ShieldAlert, cls: SEV_COLORS.LOW },
-        ].map(({ label, value, icon: Icon, cls }) => (
-          <div key={label} className={`card p-4 border ${cls}`}>
-            <div className="flex items-center gap-2 text-[#64748b] text-xs mb-1">
-              <Icon size={12} /> {label}
-            </div>
-            <div className="text-2xl font-bold">{loading ? "—" : value}</div>
-          </div>
-        ))}
-      </div>
+      <KpiGrid>
+        <Kpi label="Findings" icon={FileCode2} value={loading || !latestScan ? null : summary.total ?? allFindings.length} hint={latestScan ? null : "No scan yet"} />
+        <Kpi label="Files with findings" value={loading || !latestScan ? null : filesScanned} />
+        <Kpi label="Critical" icon={ShieldAlert} value={loading || !latestScan ? null : summary.critical ?? 0} tone={summary.critical ? "bad" : undefined} />
+        <Kpi label="High" value={loading || !latestScan ? null : summary.high ?? 0} tone={summary.high ? "warn" : undefined} />
+        <Kpi label="Medium" value={loading || !latestScan ? null : summary.medium ?? 0} />
+        <Kpi label="Low" value={loading || !latestScan ? null : summary.low ?? 0} />
+      </KpiGrid>
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
@@ -157,7 +140,7 @@ export default function IaCSecurity() {
           <button
             key={s}
             onClick={() => setSeverityTab(s)}
-            className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-blue-600 border-blue-500" : "border-[#1e2d4a]"}`}
+            className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-[var(--accent-blue)] border-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)]"}`}
           >
             {s}
           </button>
@@ -172,8 +155,8 @@ export default function IaCSecurity() {
 
       {/* Findings table */}
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-[#64748b] border-b border-[#1e2d4a]">
+        <table className="data-table">
+          <thead className="text-left text-[var(--text-tertiary)] border-b border-[var(--border-subtle)]">
             <tr>
               <th className="p-3">Severity</th>
               <th>Config File</th>
@@ -185,11 +168,11 @@ export default function IaCSecurity() {
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={6} className="p-6 text-center text-[#64748b]">Loading…</td></tr>
+              <tr><td colSpan={6} className="p-6 text-center text-[var(--text-tertiary)]">Loading…</td></tr>
             )}
             {!loading && filtered.length === 0 && (
               <tr>
-                <td colSpan={6} className="p-6 text-center text-[#64748b]">
+                <td colSpan={6} className="p-6 text-center text-[var(--text-tertiary)]">
                   {allFindings.length === 0
                     ? (latestScan ? "No IaC misconfigurations found — clean scan! ✅" : "No scan run yet. Click Run IaC Scan to start.")
                     : "No findings match the current filter."}
@@ -198,32 +181,32 @@ export default function IaCSecurity() {
             )}
             {!loading && filtered.map((f, i) => (
               <>
-                <tr key={f.id} className="border-b border-[#1e2d4a] hover:bg-[#0d1117]/40">
+                <tr key={f.id} className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]">
                   <td className="p-3"><SeverityBadge severity={f.severity} /></td>
-                  <td className="font-mono text-xs text-blue-400 max-w-[180px] truncate" title={f.config_file}>
+                  <td className="font-mono text-xs text-[var(--accent-blue)] max-w-[180px] truncate" title={f.config_file}>
                     {f.config_file?.split("/").slice(-2).join("/")}
                   </td>
-                  <td className="text-[#94a3b8]">{f.start_line ?? "—"}</td>
+                  <td className="text-[var(--text-secondary)]">{f.start_line ?? "—"}</td>
                   <td className="max-w-[260px] truncate" title={f.misconfig_type}>{f.misconfig_type}</td>
-                  <td className="font-mono text-xs text-[#64748b]">{f.misconfig_id || "—"}</td>
+                  <td className="font-mono text-xs text-[var(--text-tertiary)]">{f.misconfig_id || "—"}</td>
                   <td>
                     <button
                       onClick={() => setExpanded(expanded === i ? null : i)}
-                      className="text-[#64748b] hover:text-white px-2"
+                      className="text-[var(--text-tertiary)] hover:text-white px-2"
                     >
                       {expanded === i ? "▲" : "▼"}
                     </button>
                   </td>
                 </tr>
                 {expanded === i && (
-                  <tr key={`${f.id}-detail`} className="border-b border-[#1e2d4a]">
-                    <td colSpan={6} className="p-4 bg-[#0a0e1a] space-y-3">
+                  <tr key={`${f.id}-detail`} className="border-b border-[var(--border-subtle)]">
+                    <td colSpan={6} className="p-4 bg-[var(--bg-canvas)] space-y-3">
                       <div>
-                        <p className="text-xs text-[#64748b] uppercase tracking-wide mb-1">Description</p>
-                        <p className="text-sm text-[#e2e8f0]">{f.description || "No description available."}</p>
+                        <p className="text-xs text-[var(--text-tertiary)] uppercase tracking-wide mb-1">Description</p>
+                        <p className="text-sm text-[var(--text-primary)]">{f.description || "No description available."}</p>
                       </div>
                       {f.resolution && (
-                        <div className="bg-[#0d1a0d] border border-green-900/50 rounded p-3">
+                        <div className="bg-[color-mix(in_srgb,var(--ok)_8%,transparent)] border border-[color-mix(in_srgb,var(--ok)_35%,transparent)] rounded p-3">
                           <p className="text-xs text-green-400 uppercase tracking-wide mb-1 flex items-center gap-1">
                             <ShieldAlert size={11} /> Remediation
                           </p>
@@ -231,17 +214,17 @@ export default function IaCSecurity() {
                         </div>
                       )}
                       <div className="grid md:grid-cols-3 gap-3 text-xs">
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-2">
-                          <p className="text-[#64748b] mb-1">Config File</p>
-                          <p className="font-mono text-[#e2e8f0] break-all">{f.config_file}</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-2">
+                          <p className="text-[var(--text-tertiary)] mb-1">Config File</p>
+                          <p className="font-mono text-[var(--text-primary)] break-all">{f.config_file}</p>
                         </div>
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-2">
-                          <p className="text-[#64748b] mb-1">Rule ID</p>
-                          <p className="font-mono text-blue-400">{f.misconfig_id || "—"}</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-2">
+                          <p className="text-[var(--text-tertiary)] mb-1">Rule ID</p>
+                          <p className="font-mono text-[var(--accent-blue)]">{f.misconfig_id || "—"}</p>
                         </div>
-                        <div className="bg-[#111827] border border-[#1e2d4a] rounded p-2">
-                          <p className="text-[#64748b] mb-1">Line</p>
-                          <p className="font-mono text-[#e2e8f0]">{f.start_line ?? "—"}</p>
+                        <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-2">
+                          <p className="text-[var(--text-tertiary)] mb-1">Line</p>
+                          <p className="font-mono text-[var(--text-primary)]">{f.start_line ?? "—"}</p>
                         </div>
                       </div>
                       {f.misconfig_id && (
@@ -249,7 +232,7 @@ export default function IaCSecurity() {
                           href={`https://avd.aquasec.com/misconfig/${f.misconfig_id.toLowerCase()}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-xs text-blue-400 hover:text-blue-300 underline"
+                          className="text-xs text-[var(--accent-blue)] hover:text-blue-300 underline"
                         >
                           View Aqua AVD Rule Docs ↗
                         </a>
@@ -265,7 +248,7 @@ export default function IaCSecurity() {
 
       {/* Last scan metadata */}
       {latestScan && (
-        <p className="text-xs text-[#64748b] text-right">
+        <p className="text-xs text-[var(--text-tertiary)] text-right">
           Last scan: {new Date(latestScan.completed_at || latestScan.started_at).toLocaleString()} ·
           Status: <span className={scanStatus === "COMPLETED" ? "text-green-400" : scanStatus === "FAILED" ? "text-red-400" : "text-yellow-400"}>{latestScan.status}</span>
         </p>

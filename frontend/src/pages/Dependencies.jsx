@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import { executionResultsApi } from "../utils/executionScan";
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
@@ -6,7 +7,7 @@ import { AlertTriangle, Download, FileJson2, Package, ScanSearch, ShieldAlert } 
 import PageHeader from "../components/PageHeader";
 import { useAuth } from "../context/AuthContext";
 import { useProjectSelection } from "../lib/projectSelection";
-import { SelectionGate } from "../components/ui";
+import { Kpi, KpiGrid, ProjectSelector, SelectionGate, StatusPill } from "../components/ui";
 import SeverityBadge from "../components/SeverityBadge";
 import liveApi from "../lib/api";
 
@@ -63,7 +64,7 @@ export default function Dependencies() {
       const r = await api.get(`/dependencies/${selected}`);
       setData(r.data);
     } catch (error) {
-      alert(error.response?.data?.error || "Scan failed");
+      toast.error(error.response?.data?.error || "Scan failed");
       try {
         const r = await api.get(`/dependencies/${selected}`);
         setData(r.data);
@@ -87,7 +88,7 @@ export default function Dependencies() {
       a.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      alert(error.response?.data?.error || "No SBOM available. Run a scan first.");
+      toast.error(error.response?.data?.error || "No SBOM available. Run a scan first.");
     } finally {
       setSbomLoading(false);
     }
@@ -139,7 +140,7 @@ export default function Dependencies() {
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      alert("Failed to export report");
+      toast.error("Failed to export report");
     }
   };
 
@@ -157,25 +158,15 @@ export default function Dependencies() {
 
   const scan = data?.latestScan;
 
-  const stats = [
-    { label: "Total Packages", value: scan?.total_packages ?? 0, icon: Package, color: "var(--text-primary)" },
-    { label: "Critical", value: scan?.critical ?? 0, icon: ShieldAlert, color: "var(--accent-red)" },
-    { label: "High", value: scan?.high ?? 0, icon: AlertTriangle, color: "var(--accent-yellow)" },
-    { label: "Medium", value: (scan?.medium ?? 0), icon: AlertTriangle, color: "var(--accent-blue)" },
-  ];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Dependencies & SBOM"
-        subtitle="Trivy-powered supply chain vulnerability scanning"
+        title="Dependency / SBOM"
+        subtitle="Vulnerable packages, licences and the software bill of materials (Trivy)"
         actions={
           <div className="flex items-center gap-2 flex-wrap">
-            <select aria-label="Project" className="input" value={selected} disabled={Boolean(executionId)} onChange={(e) => setSelected(e.target.value)}>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
+            {executionId ? null : <ProjectSelector selection={selection} />}
             <button className="primary-btn inline-flex items-center gap-2" onClick={runScan} disabled={Boolean(executionId) || scanning || !selected}>
               <ScanSearch size={14} />
               {scanning ? "Scanning..." : "Run Scan"}
@@ -192,26 +183,15 @@ export default function Dependencies() {
         }
       />
 
-      {scan && (
-        <div className="card px-4 py-2 text-xs text-[var(--text-secondary)] flex items-center gap-4 flex-wrap">
-          <span>Last scan: {scan.completed_at ? new Date(scan.completed_at).toLocaleString() : "—"}</span>
-          <span className={`pill-badge ${scan.status === "COMPLETED" ? "border-[var(--accent-green)] text-[var(--accent-green)]" : scan.status === "FAILED" ? "border-[var(--accent-red)] text-[var(--accent-red)]" : "border-[var(--accent-yellow)] text-[var(--accent-yellow)]"}`}>
-            {scan.status}
-          </span>
-        </div>
-      )}
 
-      <div className="grid md:grid-cols-4 gap-4">
-        {stats.map((s) => (
-          <div key={s.label} className="card p-4">
-            <p className="text-xs text-[var(--text-secondary)] flex items-center gap-2">
-              <s.icon size={14} style={{ color: s.color }} />
-              {s.label}
-            </p>
-            <p className="text-3xl font-semibold mt-2" style={{ color: s.color }}>{s.value}</p>
-          </div>
-        ))}
-      </div>
+      <KpiGrid>
+        <Kpi label="Packages" icon={Package} value={scan ? scan.total_packages ?? 0 : null} hint={scan ? null : "No scan yet"} />
+        <Kpi label="Critical" icon={ShieldAlert} value={scan ? scan.critical ?? 0 : null} tone={scan?.critical ? "bad" : undefined} />
+        <Kpi label="High" icon={AlertTriangle} value={scan ? scan.high ?? 0 : null} tone={scan?.high ? "warn" : undefined} />
+        <Kpi label="Medium" value={scan ? scan.medium ?? 0 : null} />
+        <Kpi label="Low" value={scan ? scan.low ?? 0 : null} />
+        <Kpi label="Scan status" value={scan ? <StatusPill tone={scan.status === "COMPLETED" ? "ok" : scan.status === "FAILED" ? "bad" : "run"}>{scan.status}</StatusPill> : null} hint={scan?.completed_at ? new Date(scan.completed_at).toLocaleString() : null} />
+      </KpiGrid>
 
       <div className="flex gap-2 flex-wrap">
         {["Vulnerabilities", "All Packages", "Licenses", "SBOM Tree"].map((t) => (
