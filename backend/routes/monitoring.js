@@ -37,7 +37,14 @@ function contextQuery(alert, scope) {
   return { source: "backend", q: RULE_EVENTS[alert.rule] };
 }
 
-function create({ db = pool, logs = loki.queryLogs, bus = alerts.alertBus, audit = (e) => require("../services/securityLog").logEvent(e), logPollMs = 3000 } = {}) {
+async function defaultLokiStatus({ env = process.env, http = require("axios") } = {}) {
+  const base = env.LOKI_URL;
+  if (!base) return { status: "not_configured", text: "Log storage (Loki) is not configured on this server, so no logs can be shown." };
+  try { const r = await http.get(base.replace(/\/$/, "") + "/ready", { timeout: 3000, validateStatus: () => true }); return r.status === 200 ? { status: "reachable", text: "Loki is reachable." } : { status: "unreachable", text: `Loki answered ${r.status}; it may still be starting.` }; }
+  catch { return { status: "unreachable", text: "Loki is not reachable from the backend. Logs and log-based alerts are unavailable until it is." }; }
+}
+
+function create({ db = pool, logs = loki.queryLogs, bus = alerts.alertBus, audit = (e) => require("../services/securityLog").logEvent(e), logPollMs = 3000, lokiStatus = defaultLokiStatus } = {}) {
   const router = express.Router();
   router.use(auth);
 
@@ -112,9 +119,16 @@ function create({ db = pool, logs = loki.queryLogs, bus = alerts.alertBus, audit
       const result = await logs({ source, q, from, to, limit, projectIds });
       res.json(result);
     } catch (err) {
-      if (err.status === 400 || err.status === 503) return res.status(err.status).json({ error: err.message });
-      res.status(502).json({ error: "Log backend unavailable" });
+      if (err.status === 400) return res.status(400).json({ error: err.message });
+      if (err.status === 503) return res.status(503).json({ error: "Log storage (Loki) is not configured on this server" });
+      res.status(502).json({ error: "Loki is not reachable" });
     }
+  });
+
+  // Loki status in plain words (never an environment variable name): reachable, unreachable or not configured.
+  router.get("/logs/status", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(await lokiStatus());
   });
 
   // Live project logs as Server-Sent Events (FR-19.3). Same scoping as /logs: a non-admin sees only their own
@@ -190,3 +204,4 @@ function create({ db = pool, logs = loki.queryLogs, bus = alerts.alertBus, audit
 module.exports = create();
 module.exports.create = create;
 module.exports.isAdmin = isAdmin;
+module.exports.defaultLokiStatus = defaultLokiStatus;
