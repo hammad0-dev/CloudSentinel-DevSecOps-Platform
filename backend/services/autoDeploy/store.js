@@ -74,7 +74,8 @@ class PgStore {
   async projectById(id) { return (await this.pool.query('SELECT id,user_id,name,repo_url,github_token,promote_target,promote_approval FROM projects WHERE id=$1', [id])).rows[0] || null; }
   async userEmail(userId) { return (await this.pool.query('SELECT email FROM users WHERE id=$1', [userId])).rows[0]?.email || null; }
   async latestExecution(projectId) { return (await this.pool.query(`SELECT ${RUN} FROM pipeline_executions WHERE project_id=$1 ORDER BY id DESC LIMIT 1`, [projectId])).rows[0] || null; }
-  async executionById(id) { return (await this.pool.query(`SELECT ${RUN} FROM pipeline_executions WHERE id=$1`, [id])).rows[0] || null; }
+  // needs_fix through to_jsonb: a database without migration 030 still answers (needs_fix null).
+  async executionById(id) { return (await this.pool.query(`SELECT ${RUN}, to_jsonb(pipeline_executions)->'needs_fix' AS needs_fix FROM pipeline_executions WHERE id=$1`, [id])).rows[0] || null; }
   async latestPassingRun(projectId) {
     return (await this.pool.query(`SELECT ${RUN.split(',').map(c => `e.${c}`).join(',')}, d.image_tag FROM pipeline_executions e
       LEFT JOIN LATERAL (SELECT image_tag FROM deployment_history h WHERE h.pipeline_execution_id=e.id AND h.status='SUCCESS' ORDER BY h.id DESC LIMIT 1) d ON TRUE

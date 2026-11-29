@@ -25,6 +25,7 @@ function build(subject, paragraphs, links = []) {
 // PASSED / BLOCKED (a security gate stopped the run) / FAILED, from the stored pipeline status.
 function outcomeOf(status, failureReason = '') {
   if (status === 'COMPLETED') return 'PASSED';
+  if (status === 'NEEDS_FIX') return 'NEEDS FIX';
   // the orchestrator's gate messages: "... security vulnerability found in <stage> stage", "SAST security review
   // required", "Committed secret found", "... gate blocked"; anything else (ERROR, Promote failed, ...) is FAILED.
   if (/blocked|security vulnerability|security review required|committed secret|policy/i.test(String(failureReason || '')) || /BLOCKED|AWAITING/i.test(String(status || ''))) return 'BLOCKED';
@@ -50,10 +51,14 @@ const templates = {
     'You can destroy your deployment at any time: use the link below, or the "Destroy my deployment" button in the Auto deploy panel on the Cloud page.',
   ], [{ label: 'Destroy my deployment', url: destroyLink }, { label: 'Cloud page', url: cloudUrl }]),
   // (c)
-  pipelineStatus: ({ project: p, executionId, status, outcome = outcomeOf(status), stages = [], blockedReason, deployment, liveUrl = null, reportLink }) => build(`pipeline run ${executionId} of ${project(p)}: ${outcome}`, [
-    `Pipeline run ${executionId} ${{ PASSED: 'passed every gate', BLOCKED: 'was blocked by a security gate', FAILED: 'failed' }[outcome] || 'finished'} (status ${status}).`,
+  pipelineStatus: ({ project: p, executionId, status, outcome = outcomeOf(status), stages = [], blockedReason, deployment, liveUrl = null, reportLink, needsFix = [] }) => build(`pipeline run ${executionId} of ${project(p)}: ${outcome}`, [
+    `Pipeline run ${executionId} ${{ PASSED: 'passed every gate', BLOCKED: 'was blocked by a security gate', FAILED: 'failed', 'NEEDS FIX': 'stopped because a file in your repository needs a fix' }[outcome] || 'finished'} (status ${status}).`,
+    ...(outcome === 'NEEDS FIX' ? [
+      `What to fix:\n${(needsFix.length ? needsFix : [{ file: 'your files', error: blockedReason || 'validation failed', hint: '' }]).slice(0, 10).map(x => `- ${x.file}${x.line ? ` line ${x.line}` : ''}: ${x.error}${x.hint ? `\n  How to fix: ${x.hint}` : ''}`).join('\n')}`,
+      'Fix the file and push again. The next push runs the pipeline again and continues to DAST and Promote when your files are valid. Nothing was deployed from this run.',
+    ] : []),
     stages.length ? `Stages:\n${stages.map(s => `- ${s.stage}: ${s.result}`).join('\n')}` : 'No stage results were recorded.',
-    ...(blockedReason ? [`${outcome === 'PASSED' ? 'Not deployable' : outcome === 'BLOCKED' ? 'Blocked' : 'Failed'} because: ${blockedReason}`] : []),
+    ...(blockedReason && outcome !== 'NEEDS FIX' ? [`${outcome === 'PASSED' ? 'Not deployable' : outcome === 'BLOCKED' ? 'Blocked' : 'Failed'} because: ${blockedReason}`] : []),
     ...(deployment ? [`Deployment: ${deployment}`] : []),
     ...(liveUrl ? [`Live URL: ${liveUrl}`] : []),
   ], [{ label: 'Execution report', url: reportLink }]),
