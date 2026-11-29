@@ -10,7 +10,7 @@
 // Buttons follow the role the API returns: members see everything masked and no actions.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, KeyRound, Lock, RotateCw, UserMinus, UserPlus } from "lucide-react";
+import { AlertTriangle, KeyRound, Lock, Plus, RotateCw, UserMinus, UserPlus } from "lucide-react";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useProjectSelection } from "../lib/projectSelection";
@@ -108,6 +108,56 @@ export function RotateDialog({ secret, projectId, onClose, onDone }) {
   </div>;
 }
 
+// Add a secret (POST /secrets/projects/:id/secrets). Values are typed into password fields, sent once and cleared;
+// the API never returns them. The encryption line comes from the API for the chosen target.
+const TARGET_TEXT = { kubernetes: "Kubernetes Secret", "aws-secrets-manager": "AWS Secrets Manager", both: "Both (Secrets Manager and Kubernetes)" };
+export function AddSecretDialog({ projectId, create, onClose, onCreated }) {
+  const targets = create?.targets?.length ? create.targets : ["kubernetes"];
+  const [name, setName] = useState(""), [rows, setRows] = useState([{ key: "", value: "" }]), [target, setTarget] = useState(targets.includes("aws-secrets-manager") ? "aws-secrets-manager" : targets[0]);
+  const [rotationDays, setRotationDays] = useState(""), [expiresAt, setExpiresAt] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState(""), [done, setDone] = useState(null);
+  const set = (i, field, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [field]: v } : r)));
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setError("");
+    try {
+      const values = Object.fromEntries(rows.filter((r) => r.key.trim()).map((r) => [r.key.trim(), r.value]));
+      const r = await api.post(`/secrets/projects/${projectId}/secrets`, { name: name.trim(), values, target, rotationDays: rotationDays === "" ? null : Number(rotationDays), expiresAt: expiresAt || null }, { timeout: 180000 });
+      setRows([{ key: "", value: "" }]); // values leave the page's memory
+      setDone(r.data); onCreated?.();
+    } catch (err) { setError(errorText(err, "The secret could not be created")); } finally { setBusy(false); }
+  };
+  return <div className="fixed inset-0 z-50 bg-black/70 overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className="min-h-full flex items-start justify-center p-4 pt-12">
+      {done ? <section role="dialog" aria-modal="true" aria-labelledby="add-title" className="card p-5 w-full max-w-xl space-y-3">
+        <h2 id="add-title" className="font-semibold">Secret {done.name} saved</h2>
+        <p role="status" className="text-sm tone-ok">Stored in {TARGET_TEXT[done.target]} with {done.keys} key{done.keys === 1 ? "" : "s"}. The value is never shown again.</p>
+        <p className="text-sm">{done.encryption}</p>
+        {done.policy ? <p className="text-sm">Policy: {done.policy.rotationDays ? `rotate every ${done.policy.rotationDays} days` : "no rotation period"}{done.policy.expiresAt ? `, expires ${done.policy.expiresAt}` : ""}.</p> : null}
+        <div className="flex justify-end"><button autoFocus className="secondary-btn" onClick={onClose}>Close</button></div>
+      </section> : <form role="dialog" aria-modal="true" aria-labelledby="add-title" onSubmit={submit} className="card p-5 w-full max-w-xl space-y-3">
+        <h2 id="add-title" className="font-semibold">Add a secret</h2>
+        <label className="block text-sm"><span className="text-[var(--text-secondary)]">Name</span><input className="input w-full mt-1 mono" required pattern="[a-z0-9]([-a-z0-9.]*[a-z0-9])?" maxLength={63} placeholder="payments-api" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} aria-label="Secret name" /></label>
+        <fieldset className="space-y-2"><legend className="text-sm text-[var(--text-secondary)]">Keys and values</legend>
+          {rows.map((r, i) => <div key={i} className="flex gap-2">
+            <input className="input mono w-40" placeholder="API_KEY" value={r.key} onChange={(e) => set(i, "key", e.target.value)} aria-label={`Key ${i + 1}`} />
+            <input className="input flex-1" type="password" autoComplete="new-password" placeholder="value" value={r.value} onChange={(e) => set(i, "value", e.target.value)} aria-label={`Value ${i + 1}`} />
+            {rows.length > 1 ? <button type="button" className="secondary-btn text-xs" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove key ${i + 1}`}>Remove</button> : null}
+          </div>)}
+          {rows.length < 20 ? <button type="button" className="secondary-btn text-xs" onClick={() => setRows([...rows, { key: "", value: "" }])}>Add key</button> : null}
+        </fieldset>
+        <label className="block text-sm"><span className="text-[var(--text-secondary)]">Store in</span>
+          <select className="input w-full mt-1" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Store in">{targets.map((t) => <option key={t} value={t}>{TARGET_TEXT[t]}</option>)}</select>
+          <span className="text-xs text-[var(--text-tertiary)] block mt-1" data-encryption>{create?.encryption?.[target]}</span></label>
+        <div className="flex flex-wrap gap-3 text-sm">
+          <label>Rotate every <input className="input w-20 inline-block" type="number" min="1" max="3650" value={rotationDays} onChange={(e) => setRotationDays(e.target.value)} aria-label="Rotation days" /> days</label>
+          <label>Expires <input className="input w-40 inline-block" type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} aria-label="Expiry date" /></label>
+        </div>
+        {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
+        <div className="flex justify-end gap-2"><button type="button" className="secondary-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="primary-btn" disabled={busy || !name || !rows.some((r) => r.key.trim() && r.value)}>{busy ? "Saving…" : "Save secret"}</button></div>
+      </form>}
+    </div>
+  </div>;
+}
+
 export function SecretsTable({ data, projectId, editing, setEditing, onSaved, onRotate }) {
   return <Table label="Secrets" rows={data.secrets} rowKey={(s) => `${s.namespace}/${s.name}`} empty={`No Kubernetes Secrets in ${data.namespace || "the project namespace"}.`} columns={[
     { key: "name", label: "Secret", render: (s) => <div><span className="mono break-all">{s.name}</span><div className="text-xs text-[var(--text-tertiary)]">{s.type} · {s.namespace}</div></div> },
@@ -151,7 +201,7 @@ export default function SecretsManagement() {
   const selection = useProjectSelection({ userId: user?.id, endpoint: "/secrets/projects" });
   const { projectId } = selection;
   const [data, setData] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(""), [reload, setReload] = useState(0);
-  const [editing, setEditing] = useState(null), [rotating, setRotating] = useState(null);
+  const [editing, setEditing] = useState(null), [rotating, setRotating] = useState(null), [adding, setAdding] = useState(false);
   const [hardcoded, setHardcoded] = useState(null), [hardcodedError, setHardcodedError] = useState("");
 
   const load = useCallback(() => {
@@ -184,7 +234,7 @@ export default function SecretsManagement() {
   const observed = data?.status === "observed";
   return <div className="space-y-4">
     <PageHeader title="Secrets and credentials" subtitle="Secret metadata only. Values are never read or shown." selector={<ProjectSelector selection={selection} />}
-      actions={<button className="secondary-btn" disabled={loading || !projectId} onClick={() => setReload((n) => n + 1)}>Refresh</button>} />
+      actions={<>{perms.canRotate && data?.status === "observed" ? <button className="primary-btn inline-flex items-center gap-1.5" onClick={() => setAdding(true)}><Plus size={14} aria-hidden />Add secret</button> : null}<button className="secondary-btn" disabled={loading || !projectId} onClick={() => setReload((n) => n + 1)}>Refresh</button></>} />
     <SelectionGate selection={selection}>
       {error ? <ErrorState message={error} onRetry={() => setReload((n) => n + 1)} /> : null}
       {loading && !data ? <Loading label="Reading secret metadata…" /> : data ? <>
@@ -227,6 +277,7 @@ export default function SecretsManagement() {
         </div>
         <Members key={projectId} projectId={projectId} canManage={perms.canManageMembers} />
       </> : null}
+      {adding ? <AddSecretDialog projectId={projectId} create={data?.create} onClose={() => setAdding(false)} onCreated={() => setReload((n) => n + 1)} /> : null}
       {rotating ? <RotateDialog secret={rotating} projectId={projectId} onClose={() => setRotating(null)} onDone={() => setReload((n) => n + 1)} /> : null}
     </SelectionGate>
   </div>;

@@ -10,14 +10,14 @@ import { routeTableLabel } from "../lib/cloudRoutes";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useProjectSelection } from "../lib/projectSelection";
-import { Card, ErrorState, Kpi, KpiGrid, Loading, PageHeader, ProjectSelector, SelectionGate, StatusPill } from "../components/ui";
+import { Card, ErrorState, Kpi, KpiGrid, Loading, PageHeader, PanelBoundary, ProjectSelector, SelectionGate, StatusPill } from "../components/ui";
 
 export function NetworkPanel({ network, projectId }) {
   if (!network) return <Card title="AWS network"><p className="text-sm">{projectId ? `Project #${projectId}: no AWS network snapshot yet.` : "Select a project to read its AWS network."}</p></Card>;
   if (network.status !== "observed") return <Card title="AWS network"><p className="text-sm">AWS: {network.status === "not_configured" ? "Not configured" : "Not connected"}. {network.reason}</p></Card>;
   return <Card title={`Project ${network.projectId} AWS Network`} subtitle={`Read-only AWS snapshot • ${network.region} • ${network.environment} • observed ${new Date(network.observedAt).toLocaleString()}`}>
     <p className="text-xs text-[var(--text-tertiary)] mb-2">This is a point-in-time read, not continuous monitoring or a Terraform apply record.</p>
-    <p className="text-sm mb-3">Account: {network.account} | VPC: {network.vpc.id} | {network.vpc.cidr} | {network.vpc.state}</p>
+    <p className="text-sm mb-3">VPC: {network.vpc.id} | {network.vpc.cidr} | {network.vpc.state}</p>
     <div className="table-wrap"><table className="data-table text-base [&_td]:align-top"><thead><tr><th>Resource</th><th>ID</th><th>Observed configuration/status</th></tr></thead>
       <tbody>
         {network.subnets.map((s) => <tr key={s.id}><td>{s.tier} subnet</td><td className="font-mono whitespace-nowrap">{s.id}</td><td>{s.cidr} • {s.zone} • {s.state} • Auto public IP: {s.publicIpOnLaunch ? "Enabled" : "Disabled"}</td></tr>)}
@@ -48,7 +48,7 @@ export default function CloudDeployment() {
   const { user } = useAuth() || {};
   const selection = useProjectSelection({ userId: user?.id });
   const { projectId } = selection;
-  const [network, setNetwork] = useState(null), [cluster, setCluster] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState("");
+  const [network, setNetwork] = useState(null), [cluster, setCluster] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(""), [advanced, setAdvanced] = useState(false);
   useEffect(() => {
     let active = true;
     setNetwork(null); setCluster(null); setLoading(false);
@@ -67,14 +67,20 @@ export default function CloudDeployment() {
       <StatusPill tone="muted">Azure: Not connected</StatusPill>
     </div>
     {/* Rendered outside the gate so an emailed link's dialog opens even before the project list has loaded. */}
-    <AutoDeployPanel projectId={projectId} onLinkProject={selection.setProjectId} />
+    <PanelBoundary label="The EKS deployment panel"><AutoDeployPanel projectId={projectId} onLinkProject={selection.setProjectId} /></PanelBoundary>
     <SelectionGate selection={selection}>
       <EksResources cluster={cluster} />
-      {error ? <ErrorState message={error} /> : null}
-      {loading ? <Loading label="Reading AWS inventory…" rows={2} /> : <NetworkPanel network={network} projectId={projectId} />}
-      {projectId ? <StaticDeploymentPanel key={`static-${projectId}`} projectId={projectId} /> : null}
-      {projectId ? <InfrastructureWorkflow key={projectId} projectId={projectId} /> : null}
-      <Card title="Cloud security findings"><p className="text-sm text-[var(--text-secondary)]">No cloud security assessment is connected. No AWS, GCP or Azure findings are asserted.</p></Card>
+      {/* Admin and evidence detail: collapsed so the deployment and live URL stay on top. */}
+      <details className="card p-4" data-advanced onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+        <summary className="cursor-pointer font-semibold">Advanced (admin): network, eligibility evidence, CIDR, network review and manual workload</summary>
+        {advanced ? <div className="space-y-4 mt-4">
+          {error ? <ErrorState message={error} /> : null}
+          <PanelBoundary label="The AWS network panel">{loading ? <Loading label="Reading AWS inventory…" rows={2} /> : <NetworkPanel network={network} projectId={projectId} />}</PanelBoundary>
+          {projectId ? <PanelBoundary label="The static deployment panel"><StaticDeploymentPanel key={`static-${projectId}`} projectId={projectId} /></PanelBoundary> : null}
+          {projectId ? <PanelBoundary label="The infrastructure panel"><InfrastructureWorkflow key={projectId} projectId={projectId} /></PanelBoundary> : null}
+          <Card title="Cloud security findings"><p className="text-sm text-[var(--text-secondary)]">No cloud security assessment is connected. No AWS, GCP or Azure findings are asserted.</p></Card>
+        </div> : null}
+      </details>
     </SelectionGate>
   </div>;
 }

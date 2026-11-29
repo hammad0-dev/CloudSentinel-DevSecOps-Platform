@@ -157,6 +157,8 @@ export default function Dependencies() {
   }, [data]);
 
   const scan = data?.latestScan;
+  // Totals from the unique rows the API returns (latest completed scan, one row per CVE + package + version).
+  const sum = data?.summary && (data.resultsScanId || executionId) ? data.summary : null;
 
 
   return (
@@ -185,11 +187,11 @@ export default function Dependencies() {
 
 
       <KpiGrid>
-        <Kpi label="Packages" icon={Package} value={scan ? scan.total_packages ?? 0 : null} hint={scan ? null : "No scan yet"} />
-        <Kpi label="Critical" icon={ShieldAlert} value={scan ? scan.critical ?? 0 : null} tone={scan?.critical ? "bad" : undefined} />
-        <Kpi label="High" icon={AlertTriangle} value={scan ? scan.high ?? 0 : null} tone={scan?.high ? "warn" : undefined} />
-        <Kpi label="Medium" value={scan ? scan.medium ?? 0 : null} />
-        <Kpi label="Low" value={scan ? scan.low ?? 0 : null} />
+        <Kpi label="Packages" icon={Package} value={sum ? sum.packages : null} hint={sum ? null : "No completed scan yet"} />
+        <Kpi label="Vulnerabilities" icon={AlertTriangle} value={sum ? sum.total : null} hint={sum && sum.rawRecords > sum.total ? `${sum.rawRecords} scanner records, ${sum.rawRecords - sum.total} duplicates merged` : null} />
+        <Kpi label="Critical" icon={ShieldAlert} value={sum ? sum.critical : null} tone={sum?.critical ? "bad" : undefined} />
+        <Kpi label="High" value={sum ? sum.high : null} tone={sum?.high ? "warn" : undefined} />
+        <Kpi label="Medium / low" value={sum ? sum.medium + sum.low : null} />
         <Kpi label="Scan status" value={scan ? <StatusPill tone={scan.status === "COMPLETED" ? "ok" : scan.status === "FAILED" ? "bad" : "run"}>{scan.status}</StatusPill> : null} hint={scan?.completed_at ? new Date(scan.completed_at).toLocaleString() : null} />
       </KpiGrid>
 
@@ -341,7 +343,7 @@ export default function Dependencies() {
                         <td className="text-[var(--text-secondary)]">{p.pkg_type}</td>
                         <td className="text-[var(--text-secondary)]">{p.license || "Unknown"}</td>
                         <td>
-                          {(data.packages || []).filter((x) => x.pkg_name === p.pkg_name && x.cve_id).length || "—"}
+                          {p.vulnerabilities ?? ((data.packages || []).filter((x) => x.pkg_name === p.pkg_name && x.cve_id).length || "—")}
                         </td>
                       </tr>
                     ))}

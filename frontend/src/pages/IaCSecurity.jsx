@@ -126,8 +126,8 @@ export default function IaCSecurity() {
       )}
 
       <KpiGrid>
-        <Kpi label="Findings" icon={FileCode2} value={loading || !latestScan ? null : summary.total ?? allFindings.length} hint={latestScan ? null : "No scan yet"} />
-        <Kpi label="Files with findings" value={loading || !latestScan ? null : filesScanned} />
+        <Kpi label="Findings" icon={FileCode2} value={loading || !latestScan ? null : summary.total ?? allFindings.length} hint={!latestScan ? "No scan yet" : summary.rawRecords > summary.total ? `${summary.rawRecords} scanner records, ${summary.rawRecords - summary.total} duplicates merged` : null} />
+        <Kpi label="Files with findings" value={loading || !latestScan ? null : summary.files ?? filesScanned} />
         <Kpi label="Critical" icon={ShieldAlert} value={loading || !latestScan ? null : summary.critical ?? 0} tone={summary.critical ? "bad" : undefined} />
         <Kpi label="High" value={loading || !latestScan ? null : summary.high ?? 0} tone={summary.high ? "warn" : undefined} />
         <Kpi label="Medium" value={loading || !latestScan ? null : summary.medium ?? 0} />

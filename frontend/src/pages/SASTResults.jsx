@@ -12,6 +12,18 @@ import liveApi from "../utils/api";
 
 
 
+// Local time (the viewer's time zone), or null.
+export const localTime = (v) => (v && Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : null);
+// Empty table text: a completed scan with nothing found is a clean result, not "no results".
+export function sastEmptyText(data, all) {
+  if (all) return "No findings match the current filter.";
+  const status = String(data?.lastScanStatus || "").toUpperCase();
+  if (status === "COMPLETED" || (!status && data?.lastScan)) return "Scan clean, no findings.";
+  if (status === "RUNNING") return "Scan running; findings appear when it completes.";
+  if (status === "FAILED") return "The last scan failed, so there are no results. Run the scan again.";
+  return "Not scanned yet. Run a SAST scan or push to the repository.";
+}
+
 export default function SASTResults({ projectId } = {}) {
   const params = useParams();
   const id = projectId || params.id;
@@ -158,7 +170,7 @@ export default function SASTResults({ projectId } = {}) {
     <div className="space-y-6">
       <PageHeader
         title="SAST results"
-        subtitle={`Engine: ${sastEngineLabel(data.engine)} · Last scanned: ${data.lastScan || "Not scanned"}`}
+        subtitle={`Engine: ${sastEngineLabel(data.engine)} · Last scanned: ${localTime(data.lastScan) || "Not scanned"}`}
         actions={
           <div className="flex items-center gap-2">
             <button className="secondary-btn inline-flex items-center gap-2" onClick={exportReport} disabled={Boolean(executionId)}>
@@ -177,7 +189,7 @@ export default function SASTResults({ projectId } = {}) {
         <Kpi label="High" value={loading ? null : data.summary.major || 0} tone={data.summary.major ? "warn" : undefined} />
         <Kpi label="Medium / low" value={loading ? null : data.summary.minor || 0} />
         <Kpi label="Engine" value={sastEngineLabel(data.engine)} />
-        <Kpi label="Last scan" value={data.lastScan ? new Date(data.lastScan).toLocaleString() : "Not scanned"} />
+        <Kpi label="Last scan" value={localTime(data.lastScan) || (data.lastScanStatus === "RUNNING" ? "Running" : "Not scanned")} hint={data.lastScanStatus && data.lastScanStatus !== "COMPLETED" ? `Status: ${data.lastScanStatus}` : null} />
       </KpiGrid>
       <div className="flex flex-wrap items-center gap-2">
         {[["ALL", "All"], ["CRITICAL", "Critical"], ["MAJOR", "High"], ["MINOR", "Medium"], ["INFO", "Info"]].map(([s, label]) => (
@@ -251,7 +263,7 @@ export default function SASTResults({ projectId } = {}) {
             ))}
           </tbody>
         </table>
-        {!loading && filtered.length === 0 ? <p className="p-6 text-center text-[var(--text-tertiary)]">No scan results yet</p> : null}
+        {!loading && filtered.length === 0 ? <p className="p-6 text-center text-[var(--text-tertiary)]" data-empty-state>{sastEmptyText(data, data.vulnerabilities.length)}</p> : null}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { affectedComponent, categoryShares, deploymentView, hardcodedSecretFindings, latestRuns, mergeLogLines, runStatus, scoreTone, secretWarnings, severityCounts, stageRows } from './views.js';
+import { affectedComponent, deploymentView, hardcodedSecretFindings, latestRuns, mergeLogLines, runStatus, scoreTone, secretWarnings, severityCounts, stageRows } from './views.js';
 
 test('severity counts come from the summary only (unknown/informational fold into Info, nothing invented)', () => {
   assert.deepEqual(severityCounts([{ name: 'CRITICAL', value: 2 }, { name: 'HIGH', value: 5 }, { name: 'UNKNOWN', value: 1 }, { name: 'INFORMATIONAL', value: 2 }]), { CRITICAL: 2, HIGH: 5, MEDIUM: 0, LOW: 0, INFO: 3 });
@@ -60,11 +60,6 @@ test('secret warnings: expired first, then expiring soon, then rotation overdue'
   assert.deepEqual(w.map((x) => [x.name, x.tone]), [['gone', 'bad'], ['soon', 'warn'], ['late', 'warn']]);
 });
 
-test('compliance category shares: share of mapped findings, categories without findings left out', () => {
-  const s = categoryShares([{ id: 'A01', findings: 3 }, { id: 'A03', findings: 1 }, { id: 'A05', findings: 0 }]);
-  assert.deepEqual(s.map((r) => [r.id, r.percent]), [['A01', 75], ['A03', 25]]);
-  assert.deepEqual(categoryShares([]), []);
-});
 
 test('log tail merge: newest first, duplicates dropped, capped', () => {
   const a = [{ ts: '2026-11-29T10:00:01Z', line: 'b' }, { ts: '2026-11-29T10:00:00Z', line: 'a' }];

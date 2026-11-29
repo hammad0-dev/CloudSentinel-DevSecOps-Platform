@@ -10,7 +10,7 @@ import { Activity, AlertOctagon, ExternalLink, GitBranch, ShieldCheck } from "lu
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useProjectSelection } from "../lib/projectSelection";
-import { Card, Empty, ErrorState, Kpi, KpiGrid, Loading, PageHeader, ProjectSelector, SelectionGate, SeverityBadge, SeverityStrip, StatusPill, Table, ago, errorText } from "../components/ui";
+import { Card, Empty, ErrorState, Kpi, KpiGrid, Loading, PageHeader, ProjectSelector, ScoreInfo, SelectionGate, SeverityBadge, SeverityStrip, StatusPill, Table, ago, errorText } from "../components/ui";
 import { boardRows, runStatus, scoreTone, severityCounts } from "../utils/views";
 
 const SOURCE = { ACTIVE_DAST: "Active DAST", DEPENDENCY: "Dependencies", IAC: "IaC", IMAGE: "Container image" };
@@ -32,7 +32,7 @@ export function DashboardView({ summary, rows, runs, scoped }) {
   const q = scoped ? `&project=${scoped}` : "";
   return <div className="space-y-4">
     <KpiGrid>
-      <Kpi label="Security score" icon={ShieldCheck} value={score === null ? null : `${score}/100`} tone={scoreTone(score)} hint={summary?.score ? `${summary.score.assessedSlots}/${summary.score.totalSlots} scanner results assessed` : null} to="/analytics" />
+      <Kpi label="Security score" icon={ShieldCheck} value={score === null ? null : `${score}/100`} tone={scoreTone(score)} hint={summary?.score ? <ScoreInfo score={summary.score} /> : null} />
       <Kpi label="Open findings" icon={AlertOctagon} value={open} to={`/findings?status=OPEN${q}`} />
       <Kpi label="Critical" value={summary ? sev.CRITICAL : null} tone={sev.CRITICAL ? "bad" : undefined} to={`/findings?status=OPEN&severity=CRITICAL${q}`} />
       <Kpi label="High" value={summary ? sev.HIGH : null} tone={sev.HIGH ? "warn" : undefined} to={`/findings?status=OPEN&severity=HIGH${q}`} />
