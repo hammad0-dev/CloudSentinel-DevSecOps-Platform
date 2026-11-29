@@ -71,6 +71,13 @@ function stages(execution, scans = {}, deployment = null) {
   ];
   const env = testEnvironment(execution, completed, scans, deployment);
   out.push(row('DAST', scans.dast, env.status === 'needs fix' && !scans.dast ? 'NEEDS_FIX' : scanResult('DAST', scans.dast, completed, execution), { testEnvironment: env }));
+  // Promote (from pipeline_executions.promote_result): status and the stage's own start/finish time.
+  const p = typeof execution?.promote_result === 'string' ? (() => { try { return JSON.parse(execution.promote_result); } catch { return null; } })() : execution?.promote_result;
+  if (p && typeof p === 'object' && p.status && p.status !== 'NOT_CONFIGURED') {
+    const result = ['PROMOTED', 'ALREADY_PROMOTED'].includes(p.status) ? 'PASSED' : p.status === 'FAILED' ? 'FAILED' : ['APPROVAL_REQUIRED', 'NEEDS_REVIEW'].includes(p.status) ? 'BLOCKED' : 'NOT_RUN';
+    out.push({ stage: 'Promote', result, status: p.status, scanId: null, startedAt: p.startedAt || null, completedAt: p.finishedAt || null,
+      durationMs: Number.isFinite(Number(p.durationMs)) && p.durationMs !== null ? Number(p.durationMs) : ms(p.startedAt, p.finishedAt) });
+  }
   const active = scans.activeDast;
   if (active && active.status !== 'UNAVAILABLE') out.push({ stage: 'Active DAST', result: String(active.status || '').startsWith('COMPLETED') ? 'PASSED' : active.status === 'BLOCKED' ? 'BLOCKED' : 'FAILED', status: active.status || null, scanId: null, startedAt: null, completedAt: active.created_at || null, durationMs: Number.isFinite(Number(active.duration_ms)) ? Number(active.duration_ms) : null });
   return out;

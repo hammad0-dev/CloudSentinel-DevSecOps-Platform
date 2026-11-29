@@ -110,7 +110,8 @@ async function promote(ctx, deps) {
   const result = { stage: 'Promote', target: settings.target, approval: settings.approval, startedAt: new Date().toISOString(), steps: [] };
   const audit = entry => deps.audit({ executionId, by: `pipeline:execution-${executionId}`, ...entry }).catch(() => {});
   const done = async (status, reason, extra = {}) => {
-    Object.assign(result, extra, { status, reason, finishedAt: new Date().toISOString() });
+    const finishedAt = new Date().toISOString();
+    Object.assign(result, extra, { status, reason, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(result.startedAt)) });
     await audit({ action: 'promote-result', result: status, reason, tag: result.tag || null, approvedBy: result.approvedBy || null });
     return result;
   };
