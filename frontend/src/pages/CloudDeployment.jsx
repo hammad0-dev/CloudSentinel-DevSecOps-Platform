@@ -1,45 +1,80 @@
+// Cloud (Module 8): the project's EKS deployment (live URL, load balancer, TTL countdown, Destroy for the owner)
+// from GET /auto-deploy/:id/status and GET /cluster/projects/:id/kubernetes, the AWS network snapshot
+// (GET /cloud/projects/:id/network), the static deployment and the infrastructure workflow. No provider other
+// than AWS is connected, and no cloud findings are asserted.
+import { useEffect, useState } from "react";
 import StaticDeploymentPanel from "../components/StaticDeploymentPanel";
 import InfrastructureWorkflow from "../components/InfrastructureWorkflow";
 import AutoDeployPanel from "../components/AutoDeployPanel";
-import { projectFromSearch } from "../utils/autoDeploy";
 import { routeTableLabel } from "../lib/cloudRoutes";
-import { useEffect, useState } from "react";
-import PageHeader from "../components/PageHeader";
 import api from "../lib/api";
+import { useAuth } from "../context/AuthContext";
+import { useProjectSelection } from "../lib/projectSelection";
+import { Card, ErrorState, Kpi, KpiGrid, Loading, PageHeader, ProjectSelector, SelectionGate, StatusPill } from "../components/ui";
 
 export function NetworkPanel({ network, projectId }) {
-  if (!network) return <div className="card p-5">{projectId ? `Project #${projectId}: no AWS network snapshot yet.` : "Select a project to read its AWS network."}</div>;
-  if (network.status !== "observed") return <div className="card p-5">AWS: {network.status === "not_configured" ? "Not configured" : "Not connected"}. {network.reason}</div>;
-  return <section className="card p-5 space-y-4">
-    <h3 className="font-bold">Project {network.projectId} AWS Network</h3>
-    <p>Read-only AWS snapshot • {network.region} • {network.environment}</p>
-    <p className="text-sm text-[#94a3b8]">Observed {new Date(network.observedAt).toLocaleString()}. This is a point-in-time read, not continuous monitoring or a Terraform apply record.</p>
-    <p>Account: {network.account} | VPC: {network.vpc.id} | {network.vpc.cidr} | {network.vpc.state}</p>
-    <div className="overflow-auto"><table className="w-full text-base [&_td]:px-4 [&_td]:py-4 [&_td]:align-top [&_th]:px-4 [&_th]:py-3 [&_tr]:border-b [&_tr]:border-[#1e2d4a]"><thead><tr className="text-left text-[#94a3b8]"><th className="p-2">Resource</th><th className="p-2">ID</th><th className="p-2">Observed configuration/status</th></tr></thead>
+  if (!network) return <Card title="AWS network"><p className="text-sm">{projectId ? `Project #${projectId}: no AWS network snapshot yet.` : "Select a project to read its AWS network."}</p></Card>;
+  if (network.status !== "observed") return <Card title="AWS network"><p className="text-sm">AWS: {network.status === "not_configured" ? "Not configured" : "Not connected"}. {network.reason}</p></Card>;
+  return <Card title={`Project ${network.projectId} AWS Network`} subtitle={`Read-only AWS snapshot • ${network.region} • ${network.environment} • observed ${new Date(network.observedAt).toLocaleString()}`}>
+    <p className="text-xs text-[var(--text-tertiary)] mb-2">This is a point-in-time read, not continuous monitoring or a Terraform apply record.</p>
+    <p className="text-sm mb-3">Account: {network.account} | VPC: {network.vpc.id} | {network.vpc.cidr} | {network.vpc.state}</p>
+    <div className="table-wrap"><table className="data-table text-base [&_td]:align-top"><thead><tr><th>Resource</th><th>ID</th><th>Observed configuration/status</th></tr></thead>
       <tbody>
-        {network.subnets.map(s=><tr key={s.id}><td className="p-2">{s.tier} subnet</td><td className="p-2 font-mono whitespace-nowrap">{s.id}</td><td className="p-2">{s.cidr} • {s.zone} • {s.state} • Auto public IP: {s.publicIpOnLaunch ? "Enabled" : "Disabled"}</td></tr>)}
-        {network.internetGateways.map(g=><tr key={g.id}><td className="p-2">Internet gateway</td><td className="p-2 font-mono whitespace-nowrap">{g.id}</td><td className="p-2">Attached to this VPC</td></tr>)}
-        {network.routeTables.map(r=><tr key={r.id}><td className="p-2">{routeTableLabel(r,network)}</td><td className="p-2 font-mono whitespace-nowrap">{r.id}</td><td className="p-2">{r.routes.map(x=>`${x.destination} → ${x.target} (${x.state})`).join("; ")}<br/>Subnet associations: {r.subnets.join(", ") || "None"}</td></tr>)}
-        {network.securityGroups.map(s=><tr key={s.id}><td className="p-2 max-w-xs break-words">Security group<br/><span className="text-sm text-slate-400 break-all">{s.name}</span></td><td className="p-2 font-mono whitespace-nowrap">{s.id}</td><td className="p-2">{s.status}</td></tr>)}
-        {network.flowLogs.map(f=><tr key={f.id}><td className="p-2">Flow Log</td><td className="p-2 font-mono whitespace-nowrap">{f.id}</td><td className="p-2">{f.status} • Delivery: {f.delivery} • {f.trafficType} • {f.destinationType}</td></tr>)}
+        {network.subnets.map((s) => <tr key={s.id}><td>{s.tier} subnet</td><td className="font-mono whitespace-nowrap">{s.id}</td><td>{s.cidr} • {s.zone} • {s.state} • Auto public IP: {s.publicIpOnLaunch ? "Enabled" : "Disabled"}</td></tr>)}
+        {network.internetGateways.map((g) => <tr key={g.id}><td>Internet gateway</td><td className="font-mono whitespace-nowrap">{g.id}</td><td>Attached to this VPC</td></tr>)}
+        {network.routeTables.map((r) => <tr key={r.id}><td>{routeTableLabel(r, network)}</td><td className="font-mono whitespace-nowrap">{r.id}</td><td>{r.routes.map((x) => `${x.destination} → ${x.target} (${x.state})`).join("; ")}<br />Subnet associations: {r.subnets.join(", ") || "None"}</td></tr>)}
+        {network.securityGroups.map((s) => <tr key={s.id}><td className="max-w-xs break-words">Security group<br /><span className="text-sm text-slate-400 break-all">{s.name}</span></td><td className="font-mono whitespace-nowrap">{s.id}</td><td>{s.status}</td></tr>)}
+        {network.flowLogs.map((f) => <tr key={f.id}><td>Flow Log</td><td className="font-mono whitespace-nowrap">{f.id}</td><td>{f.status} • Delivery: {f.delivery} • {f.trafficType} • {f.destinationType}</td></tr>)}
       </tbody></table></div>
-    {!network.flowLogs.length && <p>Flow Logs: Not configured.</p>}
-    <p className="text-sm text-[#94a3b8]">{network.findingsStatus}</p>
-  </section>;
+    {!network.flowLogs.length && <p className="text-sm mt-2">Flow Logs: Not configured.</p>}
+    <p className="text-sm text-[var(--text-secondary)] mt-2">{network.findingsStatus}</p>
+  </Card>;
 }
+
+// Load balancer and workload state of an EKS deployment (null when the project is not on EKS).
+export function EksResources({ cluster }) {
+  if (!cluster || cluster.cluster !== "eks") return null;
+  const lb = (cluster.services || []).find((s) => s.type === "LoadBalancer");
+  const c = cluster.counts;
+  return <KpiGrid>
+    <Kpi label="Runs on" value="AWS EKS" hint={cluster.namespace} />
+    <Kpi label="Load balancer" value={lb ? (lb.loadBalancer === "assigned" ? "Assigned" : "Pending") : cluster.status === "observed" ? "None" : null} tone={lb?.loadBalancer === "assigned" ? "ok" : lb ? "warn" : undefined} hint={lb ? `${lb.name} · ports ${lb.ports.join(", ")}` : null} />
+    <Kpi label="Pods ready" value={c ? `${c.ready}/${c.pods}` : null} tone={c && c.ready < c.pods ? "warn" : "ok"} />
+    <Kpi label="Kyverno score" value={cluster.policies?.compliance?.score != null ? `${cluster.policies.compliance.score}%` : null} />
+  </KpiGrid>;
+}
+
 export default function CloudDeployment() {
-  const [projects,setProjects]=useState([]),[project,setProject]=useState(()=>projectFromSearch(typeof window==="undefined"?"":window.location.search)),[network,setNetwork]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
-  useEffect(()=>{let active=true;api.get('/projects').then(r=>{if(active)setProjects(r.data.projects||[]);}).catch(()=>{if(active)setError('Unable to load authorized projects.');});return()=>{active=false;};},[]);
-  useEffect(()=>{let active=true;setNetwork(null);setLoading(false);if(!project)return()=>{active=false;};setLoading(true);setError("");api.get(`/cloud/projects/${project}/network`,{timeout:30000}).then(r=>{if(active)setNetwork(r.data);}).catch(()=>{if(active)setError('AWS inventory unavailable. No live status verified.');}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[project]);
-  return <div className="space-y-6">
-    <PageHeader title="Cloud Security Posture" subtitle="Project-scoped cloud network inventory"/>
-    <div className="grid md:grid-cols-3 gap-4"><div className="card p-4">AWS: {loading ? "Reading…" : network?.status === "observed" ? "Snapshot available" : network?.status === "not_configured" ? "Not configured" : "Not connected"}</div><div className="card p-4">GCP: Not connected</div><div className="card p-4">Azure: Not connected</div></div>
-    <label className="block">Project <select className="ml-3 bg-[#0b1220] border border-[#1e2d4a] rounded p-2" value={project} onChange={e=>setProject(e.target.value)}><option value="">Select project</option>{project && !projects.some(p=>String(p.id)===String(project)) && <option value={project}>Project #{project}</option>}{projects.map(p=><option key={p.id} value={p.id}>{p.name} (#{p.id})</option>)}</select></label>
-    {error && <p role="alert">{error}</p>}
-    {loading ? <p role="status">Reading AWS inventory…</p> : <NetworkPanel network={network} projectId={project}/>}
-    {project && <StaticDeploymentPanel key={`static-${project}`} projectId={project}/>}
-    {project && <InfrastructureWorkflow key={project} projectId={project}/>}
-    <AutoDeployPanel projectId={project} onLinkProject={setProject}/>
-    <div className="card p-5"><h3 className="font-bold">Security findings</h3><p>No cloud security assessment is connected. No AWS, GCP or Azure findings are asserted.</p></div>
+  const { user } = useAuth() || {};
+  const selection = useProjectSelection({ userId: user?.id });
+  const { projectId } = selection;
+  const [network, setNetwork] = useState(null), [cluster, setCluster] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setNetwork(null); setCluster(null); setLoading(false);
+    if (!projectId) return () => { active = false; };
+    setLoading(true); setError("");
+    api.get(`/cloud/projects/${projectId}/network`, { timeout: 30000 }).then((r) => { if (active) setNetwork(r.data); }).catch(() => { if (active) setError("AWS inventory unavailable. No live status verified."); }).finally(() => { if (active) setLoading(false); });
+    api.get(`/cluster/projects/${projectId}/kubernetes`, { timeout: 30000 }).then((r) => { if (active) setCluster(r.data); }).catch(() => { if (active) setCluster(null); });
+    return () => { active = false; };
+  }, [projectId]);
+  const aws = loading ? "Reading…" : network?.status === "observed" ? "Snapshot available" : network?.status === "not_configured" ? "Not configured" : "Not connected";
+  return <div className="space-y-4">
+    <PageHeader title="Cloud" subtitle="EKS deployment, AWS network and infrastructure for the selected project" selector={<ProjectSelector selection={selection} />} />
+    <div className="flex flex-wrap gap-2 text-sm">
+      <StatusPill tone={network?.status === "observed" ? "ok" : "muted"}>AWS: {aws}</StatusPill>
+      <StatusPill tone="muted">GCP: Not connected</StatusPill>
+      <StatusPill tone="muted">Azure: Not connected</StatusPill>
+    </div>
+    {/* Rendered outside the gate so an emailed link's dialog opens even before the project list has loaded. */}
+    <AutoDeployPanel projectId={projectId} onLinkProject={selection.setProjectId} />
+    <SelectionGate selection={selection}>
+      <EksResources cluster={cluster} />
+      {error ? <ErrorState message={error} /> : null}
+      {loading ? <Loading label="Reading AWS inventory…" rows={2} /> : <NetworkPanel network={network} projectId={projectId} />}
+      {projectId ? <StaticDeploymentPanel key={`static-${projectId}`} projectId={projectId} /> : null}
+      {projectId ? <InfrastructureWorkflow key={projectId} projectId={projectId} /> : null}
+      <Card title="Cloud security findings"><p className="text-sm text-[var(--text-secondary)]">No cloud security assessment is connected. No AWS, GCP or Azure findings are asserted.</p></Card>
+    </SelectionGate>
   </div>;
 }
