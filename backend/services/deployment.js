@@ -75,6 +75,23 @@ function detectStack(repoDir) {
 }
 
 // ─── Dockerfile Templates ─────────────────────────────────────────────────────
+// Request logger preloaded into generated Node.js images (base64 so the Dockerfile needs no extra file).
+const STDOUT_LOGGER = String.raw`'use strict';
+// CloudSentinel: every container logs to stdout so Loki gets a stream (docs/auto-deploy.md, "Logs").
+// One JSON line at start and one per HTTP request: method, path without the query string, status, duration.
+const http = require('http');
+const out = o => { try { process.stdout.write(JSON.stringify({ time: new Date().toISOString(), level: 'info', ...o }) + '\n'); } catch { /* never break the app */ } };
+out({ msg: 'process started', pid: process.pid, node: process.version });
+const emit = http.Server.prototype.emit;
+http.Server.prototype.emit = function (event, req, res) {
+  if (event === 'request' && res && typeof res.on === 'function') {
+    const start = Date.now();
+    res.on('finish', () => out({ msg: 'request', method: req.method, path: String(req.url || '').split('?')[0].slice(0, 200), status: res.statusCode, ms: Date.now() - start }));
+  }
+  return emit.apply(this, arguments);
+};
+`;
+const STDOUT_LOGGER_B64 = Buffer.from(STDOUT_LOGGER).toString("base64");
 function generateDockerfileContent(stack, repoDir) {
   if (stack === "node") {
     // Detect port from package.json start script or default 3000
@@ -85,13 +102,15 @@ function generateDockerfileContent(stack, repoDir) {
       const portMatch = startCmd.match(/PORT[= ]+(\d+)|--port[= ]+(\d+)/i);
       if (portMatch) port = parseInt(portMatch[1] || portMatch[2]);
     } catch {}
-    // Runs as the image's built-in non-root "node" user (UID/GID 1000).
+    // Runs as the image's built-in non-root "node" user (UID/GID 1000). NODE_OPTIONS preloads STDOUT_LOGGER (one JSON
+    // line per request on stdout) so Loki gets a stream even when the app itself logs nothing.
     return `FROM node:22-alpine
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
+RUN mkdir -p /opt/cloudsentinel && echo ${STDOUT_LOGGER_B64} | base64 -d > /opt/cloudsentinel/stdout-log.cjs && chmod 0444 /opt/cloudsentinel/stdout-log.cjs
 COPY --chown=node:node . .
-ENV NODE_ENV=production PORT=${port}
+ENV NODE_ENV=production PORT=${port} NODE_OPTIONS=--require=/opt/cloudsentinel/stdout-log.cjs
 EXPOSE ${port}
 USER node
 CMD ["npm", "start"]
@@ -248,7 +267,13 @@ spec:
       containers:
         - name: ${safeAppName}
           image: ${imageTag}
-          imagePullPolicy: ${eks ? "IfNotPresent" : "Never"}${envFrom}
+          imagePullPolicy: ${eks ? "IfNotPresent" : "Never"}
+          # Logs go to stdout/stderr (collected by Loki): unbuffered Python output, gunicorn access and error logs.
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: GUNICORN_CMD_ARGS
+              value: "--access-logfile - --error-logfile -"${envFrom}
           securityContext:
             runAsNonRoot: true${eks ? `
             runAsUser: ${uid}
@@ -724,4 +749,4 @@ function materializeForScan(repoDir, { projectId, projectName, promoteTarget = "
   return require("./fileValidation").sources(found, { promoteTarget });
 }
 
-module.exports = { materializeForScan, detectStack, deployProject, detectContainerPort, generateDockerfileContent, generateK8sManifests, getProjectNamespace, currentPodTemplateHash, selectCurrentPod };
+module.exports = { STDOUT_LOGGER, materializeForScan, detectStack, deployProject, detectContainerPort, generateDockerfileContent, generateK8sManifests, getProjectNamespace, currentPodTemplateHash, selectCurrentPod };
