@@ -37,7 +37,7 @@ function contextQuery(alert, scope) {
   return { source: "backend", q: RULE_EVENTS[alert.rule] };
 }
 
-function create({ db = pool, logs = loki.queryLogs, bus = alerts.alertBus } = {}) {
+function create({ db = pool, logs = loki.queryLogs, bus = alerts.alertBus, audit = (e) => require("../services/securityLog").logEvent(e), logPollMs = 3000 } = {}) {
   const router = express.Router();
   router.use(auth);
 
@@ -56,6 +56,9 @@ function create({ db = pool, logs = loki.queryLogs, bus = alerts.alertBus } = {}
       const alert = await alerts.transitionAlert(db, id,
         { status: String(req.body?.status || "").toUpperCase(), note: req.body?.note, actor: req.user.email || `user:${req.user.id}` },
         { projectScope: await projectScope(db, req.user) });
+      // Audit trail (FR-19.5): who changed the alert, never the note text.
+      audit({ event: alert.status === "ACKNOWLEDGED" ? "alert_acknowledged" : "alert_resolved", projectId: alert.project_id, userId: req.user.id,
+        detail: { alertId: alert.id, rule: alert.rule, severity: alert.severity, status: alert.status, by: req.user.email || `user:${req.user.id}` } });
       res.json({ alert });
     } catch (err) { sendError(res, err); }
   });
@@ -112,6 +115,57 @@ function create({ db = pool, logs = loki.queryLogs, bus = alerts.alertBus } = {}
       if (err.status === 400 || err.status === 503) return res.status(err.status).json({ error: err.message });
       res.status(502).json({ error: "Log backend unavailable" });
     }
+  });
+
+  // Live project logs as Server-Sent Events (FR-19.3). Same scoping as /logs: a non-admin sees only their own
+  // projects (404 for another user's), kyverno logs are admin-only. The server polls Loki every logPollMs for lines
+  // newer than the last one sent; the page falls back to polling /logs when the stream fails.
+  router.get("/logs/stream", async (req, res) => {
+    let params;
+    try {
+      const scope = await projectScope(db, req.user);
+      let projectIds = scope;
+      if (req.query.projectId !== undefined && req.query.projectId !== "") {
+        const id = Number(req.query.projectId);
+        if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: "Invalid projectId" });
+        if (scope && !scope.includes(id)) return res.status(404).json({ error: "Project not found" });
+        projectIds = [id];
+      }
+      let source = req.query.source || undefined;
+      if (projectIds && !source) source = "backend";
+      params = { source, q: req.query.q || undefined, projectIds };
+      // Validate once before streaming (bad source / query text answers 400, Loki down 503).
+      await logs({ ...params, from: String(Date.now() - 1000), to: String(Date.now()), limit: 1 });
+    } catch (err) {
+      if (err.status === 400 || err.status === 503 || err.status === 404) return res.status(err.status).json({ error: err.message });
+      return res.status(502).json({ error: "Log backend unavailable" });
+    }
+    res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+    res.flushHeaders?.();
+    res.write("retry: 5000\n\n");
+    let since = Date.now() - Math.min(Math.max(Number(req.query.backfillMs) || 60000, 0), 15 * 60000);
+    let sent = new Set(), closed = false, failing = false, busy = false;
+    const tick = async () => {
+      if (closed || busy) return;
+      busy = true;
+      const to = Date.now();
+      try {
+        const r = await logs({ ...params, from: String(since), to: String(to), limit: 300 });
+        const fresh = (r.lines || []).filter((l) => !sent.has(`${l.ts}|${l.line}`));
+        if (fresh.length && !closed) res.write(`event: logs\ndata: ${JSON.stringify({ lines: fresh })}\n\n`);
+        sent = new Set([...[...sent].slice(-1000), ...fresh.map((l) => `${l.ts}|${l.line}`)]);
+        since = to - 2000; // overlap; duplicates are dropped above
+        if (failing && !closed) res.write(`event: status\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+        failing = false;
+      } catch (err) {
+        if (!failing && !closed) res.write(`event: status\ndata: ${JSON.stringify({ ok: false, error: err.status === 503 ? err.message : "Log backend unavailable" })}\n\n`);
+        failing = true;
+      } finally { busy = false; }
+    };
+    tick();
+    const timer = setInterval(tick, logPollMs);
+    const ping = setInterval(() => { if (!closed) res.write(": ping\n\n"); }, 25000);
+    req.on("close", () => { closed = true; clearInterval(timer); clearInterval(ping); });
   });
 
   // SSE; the client reads it with fetch() so the JWT stays in the Authorization header.

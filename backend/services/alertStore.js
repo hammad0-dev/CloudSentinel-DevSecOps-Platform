@@ -70,14 +70,21 @@ function buildListQuery({ status, severity, source, projectId, from, to, limit, 
 
 async function listAlerts(db, filters) {
   const q = buildListQuery(filters);
-  return (await db.query(q.text, q.params)).rows;
+  return (await db.query(q.text, q.params)).rows.map(withAck);
+}
+
+// API shape: acknowledgedBy / acknowledgedAt next to the stored columns (null when not acknowledged or before 031).
+function withAck(alert) {
+  if (!alert) return alert;
+  const at = alert.acknowledged_at;
+  return { ...alert, acknowledgedBy: alert.acknowledged_by ?? null, acknowledgedAt: at instanceof Date ? at.toISOString() : at ?? null };
 }
 
 async function getAlert(db, id, { projectScope } = {}) {
   const res = await db.query("SELECT * FROM security_alerts WHERE id = $1", [id]);
   const alert = res.rows[0];
   if (!alert || (projectScope && !projectScope.includes(alert.project_id))) throw new AlertError(404, "Alert not found");
-  return alert;
+  return withAck(alert);
 }
 
 async function transitionAlert(db, id, { status, note, actor } = {}, { projectScope } = {}) {
@@ -86,21 +93,26 @@ async function transitionAlert(db, id, { status, note, actor } = {}, { projectSc
   const current = await getAlert(db, id, { projectScope });
   if (!canTransition(current.status, status)) throw new AlertError(409, `Cannot move alert from ${current.status} to ${status}`);
   const entry = note && note.trim() ? `[${new Date().toISOString()} ${status}${actor ? " by " + actor : ""}] ${note.trim()}` : null;
-  const res = await db.query(
-    `UPDATE security_alerts
+  // FR-19.5: who acknowledged and when (migration 031). Without the columns the transition still works.
+  const sql = (ack) => `UPDATE security_alerts
         SET status = $2,
             note = CASE WHEN $3::text IS NULL THEN note ELSE concat_ws(E'\\n', note, $3::text) END,
-            resolved_at = CASE WHEN $2 = 'RESOLVED' THEN NOW() ELSE resolved_at END
+            resolved_at = CASE WHEN $2 = 'RESOLVED' THEN NOW() ELSE resolved_at END${ack ? `,
+            acknowledged_by = CASE WHEN $2 = 'ACKNOWLEDGED' THEN $5::text ELSE acknowledged_by END,
+            acknowledged_at = CASE WHEN $2 = 'ACKNOWLEDGED' THEN NOW() ELSE acknowledged_at END` : ""}
       WHERE id = $1 AND status = ANY($4::text[])
-      RETURNING *`,
-    [id, status, entry, fromStatesFor(status)]
-  );
+      RETURNING *`;
+  const params = [id, status, entry, fromStatesFor(status)];
+  let res;
+  try { res = await db.query(sql(true), [...params, actor ? String(actor).slice(0, 150) : null]); }
+  catch (e) { if (e?.code !== "42703") throw e; res = await db.query(sql(false), params); }
   if (!res.rows[0]) throw new AlertError(409, "Alert status changed concurrently");
-  alertBus.emit("alert", { type: "updated", alert: res.rows[0] });
-  return res.rows[0];
+  const updated = withAck(res.rows[0]);
+  alertBus.emit("alert", { type: "updated", alert: updated });
+  return updated;
 }
 
 module.exports = {
   STATUSES, SEVERITIES, SOURCES, TRANSITIONS, AlertError, alertBus,
-  canTransition, createAlert, buildListQuery, listAlerts, getAlert, transitionAlert,
+  canTransition, createAlert, buildListQuery, listAlerts, getAlert, transitionAlert, withAck,
 };
