@@ -33,11 +33,20 @@ const stagesOf = execution => String(execution?.stages_completed || '').split(',
 
 // A run passed every gate when it COMPLETED and every required stage (SAST, Dependency, IaC, Deploy incl. the image
 // scan, DAST, and Active DAST when enabled) is recorded as completed. Anything else is refused.
+// The Minikube test environment that DAST runs against: ready | failed | needs fix | not run.
+function testEnvironment(execution) {
+  if (stagesOf(execution).includes('Deploy')) return 'ready';
+  if (execution?.status === 'NEEDS_FIX') return 'needs fix';
+  if (/^(Deploy stage|Test environment for DAST) failed/i.test(String(execution?.failure_reason || ''))) return 'failed';
+  return 'not run';
+}
+
 function gateResult(execution, env = process.env) {
   if (!execution) return { passed: false, reason: 'the project has no pipeline run yet' };
   const done = stagesOf(execution), missing = requiredStages(env).filter(s => !done.includes(s));
   if (execution.status !== 'COMPLETED') return { passed: false, reason: `the latest pipeline run (#${execution.id}) ended with ${execution.status}${execution.failure_reason ? `: ${String(execution.failure_reason).slice(0, 200)}` : ''}` };
-  if (missing.length) return { passed: false, reason: `the latest pipeline run (#${execution.id}) did not pass ${missing.join(', ')}` };
+  // "Deploy" is the DAST test environment (Minikube); it is not shown as a stage of its own.
+  if (missing.length) return { passed: false, reason: `the latest pipeline run (#${execution.id}) did not pass ${[...new Set(missing.map(s => (s === 'Deploy' ? 'DAST (test environment)' : s)))].join(', ')}` };
   return { passed: true, executionId: execution.id };
 }
 
@@ -108,14 +117,33 @@ class AutoDeploy {
         project, executionId, status: execution.status, outcome: outcomeOf(execution.status, execution.failure_reason), stages: this.stageRows(execution, promote),
         blockedReason: gate.passed ? null : gate.reason, deployment: deploymentLine, liveUrl: this.safeLiveUrl(open?.live_url),
         reportLink: this.link(`/projects/${projectId}/executions/${executionId}/report`),
+        needsFix: Array.isArray(execution.needs_fix?.problems) ? execution.needs_fix.problems : [],
       }),
       keep: [this.safeLiveUrl(open?.live_url)].filter(Boolean),
     });
     return next;
   }
+  // Visible flow: SAST -> Dependency -> IaC -> DAST -> Promote. The Minikube test deploy ("Deploy") is reported
+  // inside the DAST row as "test environment: ready / failed / needs fix".
+  // NEEDS_FIX email to the project owner even when auto deploy is off (AUTO_DEPLOY_ENABLED=false): the owner must
+  // learn which file to fix. Same template and dedupe key as the pipeline status email.
+  async notifyNeedsFix({ projectId, executionId }) {
+    const project = await this.store.projectById(projectId);
+    const execution = project && await this.store.executionById(executionId);
+    if (!execution || execution.project_id !== projectId || execution.status !== 'NEEDS_FIX') return null;
+    return this.notifyOwner(project, 'pipeline-status', `pipeline:${executionId}`, templates.pipelineStatus({
+      project, executionId, status: execution.status, outcome: outcomeOf(execution.status), stages: this.stageRows(execution),
+      blockedReason: execution.failure_reason, reportLink: this.link(`/projects/${projectId}/executions/${executionId}/report`),
+      needsFix: Array.isArray(execution.needs_fix?.problems) ? execution.needs_fix.problems : [],
+    }));
+  }
   stageRows(execution, promote = null) {
     const done = stagesOf(execution);
-    const rows = requiredStages().map(stage => ({ stage, result: done.includes(stage) ? 'PASSED' : execution.status === 'COMPLETED' ? 'NOT RUN' : 'NOT PASSED' }));
+    const env = testEnvironment(execution);
+    const rows = requiredStages().filter(stage => stage !== 'Deploy').map(stage => {
+      const result = done.includes(stage) ? 'PASSED' : ['COMPLETED', 'NEEDS_FIX'].includes(execution.status) ? 'NOT RUN' : 'NOT PASSED';
+      return { stage, result: stage === 'DAST' ? `${result} (test environment: ${env})` : result };
+    });
     if (promote?.status) rows.push({ stage: 'Promote', result: `${promote.status}${promote.reason ? ` (${String(promote.reason).slice(0, 160)})` : ''}` });
     else if (done.includes('Promote')) rows.push({ stage: 'Promote', result: execution.status === 'COMPLETED' ? 'PASSED' : 'FAILED' });
     return rows;
@@ -449,4 +477,4 @@ class AutoDeploy {
   }
 }
 
-module.exports = { AutoDeploy, gateResult, principalFor, architectureKey, OPEN };
+module.exports = { AutoDeploy, gateResult, testEnvironment, principalFor, architectureKey, OPEN };

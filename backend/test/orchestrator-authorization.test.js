@@ -159,3 +159,45 @@ test("orchestrated scan requests carry the trusted execution claim while pipelin
     assert.equal(payload.pipelineOrchestrator, true);
   }
 });
+
+test("NEEDS FIX: a problem in the user's own files ends the run as NEEDS_FIX (not FAILED), before DAST and Promote, once", async () => {
+  const databaseCalls = [], httpCalls = [], notified = [];
+  let deployAttempts = 0;
+  process.env.JWT_SECRET = process.env.JWT_SECRET || "authorization-test-secret";
+  const oldFlag = process.env.AUTO_DEPLOY_ENABLED;
+  process.env.AUTO_DEPLOY_ENABLED = "false";
+  const autoDeployPath = require.resolve("../services/autoDeploy");
+  const savedAutoDeploy = require.cache[autoDeployPath];
+  installMock(autoDeployPath, { instance: () => ({ notifyNeedsFix: async x => { notified.push(x); }, onPipelineFinished: async () => { throw new Error("not expected with auto deploy off"); } }) });
+  installMock(dbPath, {
+    query: async (sql, params) => {
+      databaseCalls.push({ sql, params });
+      if (sql.includes("FROM scan_history sh")) return { rows: [{ total_issues: 0, critical: 0, high: 0, medium: 0, low: 0, persisted_total: 0, distinct_total: 0, security_critical:0,security_high:0,hotspots_pending:0,unknown_types:0,persisted_critical: 0, persisted_high: 0, persisted_medium: 0, persisted_low: 0 }], rowCount: 1 };
+      if (sql.includes("SELECT critical")) return { rows: [{ critical: 0 }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    },
+  });
+  const { NeedsFixError } = require("../services/fileValidation");
+  installMock(deploymentPath, {
+    deployProject: async () => { deployAttempts += 1; throw new NeedsFixError([{ kind: "dockerfile", file: "Dockerfile", line: 1, error: "unknown instruction: FORM", hint: "Check its spelling" }, { kind: "terraform", file: "infra/main.tf", line: 6, error: "Unsupported argument", hint: "Remove it" }]); },
+  });
+  installMock(axiosPath, { post: async url => { httpCalls.push(url); return { data: {} }; } });
+  try {
+    const { runPipeline } = require(orchestratorPath);
+    await runPipeline(300, 42, 7);
+    await new Promise(r => setImmediate(r));
+  } finally {
+    if (oldFlag === undefined) delete process.env.AUTO_DEPLOY_ENABLED; else process.env.AUTO_DEPLOY_ENABLED = oldFlag;
+    if (savedAutoDeploy) require.cache[autoDeployPath] = savedAutoDeploy; else delete require.cache[autoDeployPath];
+  }
+  assert.equal(deployAttempts, 1, "NEEDS FIX is never retried");
+  assert.ok(!httpCalls.some(u => u.includes("/api/dast/")), "DAST does not run");
+  const status = databaseCalls.find(({ sql }) => sql.includes("status = 'NEEDS_FIX'"));
+  assert.ok(status, "the run ends NEEDS_FIX");
+  assert.match(status.params[0], /^Needs fix: 2 problems in your files \(Dockerfile line 1, infra\/main\.tf line 6\)\. Fix the file and push again\.$/);
+  const details = databaseCalls.find(({ sql }) => sql.includes("SET needs_fix"));
+  assert.deepEqual(JSON.parse(details.params[0]).problems.map(p => p.file), ["Dockerfile", "infra/main.tf"]);
+  const bad = databaseCalls.filter(({ sql }) => /^UPDATE pipeline_executions SET status ?= ?'(ERROR|STAGE_FAILED|COMPLETED)'/.test(sql)).map(c => c.sql);
+  assert.deepEqual(bad, [], "not FAILED, not COMPLETED");
+  assert.deepEqual(notified, [{ projectId: 42, executionId: 300 }], "the owner is emailed even with auto deploy off");
+});

@@ -10,13 +10,14 @@ function mock(p, exports) { require.cache[p] = { id:p, filename:p, loaded:true, 
 test.afterEach(() => { for (const p of [dbPath, gitPath, deploymentPath, axiosPath]) delete require.cache[p]; });
 function setup(overrides = {}) {
   const queries = [];
-  mock(dbPath, { query: async (sql, params) => { queries.push({sql,params}); if (sql.includes("INSERT INTO image_scans")) return {rows:[{id:701}],rowCount:1}; if (sql.includes("INSERT INTO deployment_history")) return {rows:[{id:801}],rowCount:1}; if (sql.includes("SELECT id, name")) return { rows:[{id:4,name:"Demo",repo_url:"https://example.invalid/repo.git",is_private:false}] }; return {rows:[],rowCount:1}; }});
+  mock(dbPath, { query: async (sql, params) => { queries.push({sql,params}); if (overrides.query) { const r = overrides.query(sql, params); if (r) return r; } if (sql.includes("INSERT INTO image_scans")) return {rows:[{id:701}],rowCount:1}; if (sql.includes("INSERT INTO deployment_history")) return {rows:[{id:801}],rowCount:1}; if (sql.includes("SELECT id, name")) return { rows:[{id:4,name:"Demo",repo_url:"https://example.invalid/repo.git",is_private:false}] }; return {rows:[],rowCount:1}; }});
   mock(gitPath, {
     resolveCloneUrl: overrides.cloneUrl || (()=>"https://example.invalid/repo.git"),
     redactGitCredentials: overrides.redactGitCredentials || (value => String(value || "").replace(/(https?:\/\/)[^/\s@]*@/gi, (_match, scheme) => scheme + "***@")),
     gitCloneAsync: overrides.gitClone || (async(_u,d)=>fs.writeFileSync(path.join(d,"index.html"),"ok"))
   });
   mock(axiosPath, { get: overrides.httpGet || (async()=>({status:200})) });
+  delete require.cache[deploymentPath]; // a second setup() in one test gets its own database mock
   const { deployProject: rawDeployProject } = require(deploymentPath);
   const deployProject = (projectId, userId, options = {}) => rawDeployProject(projectId, userId, { now:1700000000000, nonce:"abcdef123456", ...options });
   const podSpec = {automountServiceAccountToken:false,securityContext:{runAsNonRoot:true,runAsUser:10001,runAsGroup:10001,seccompProfile:{type:"RuntimeDefault"}},containers:[{name:"demo",image:"cloudsentinel-p4:manual-attempt-1-loyw3v28-abcdef123456",securityContext:{privileged:false,allowPrivilegeEscalation:false,readOnlyRootFilesystem:true,capabilities:{drop:["ALL"]}}}]};
@@ -257,4 +258,88 @@ test("deploy selects pods by the current pod-template-hash during a rolling upda
   const podsCall = calls.find(x => x.label === "kubectl get deployed pods");
   assert.ok(podsCall.args.includes("app=demo,pod-template-hash=newhash7"), podsCall.args.join(" "));
   assert.equal(history(c.queries, "SUCCESS").length, 1);
+});
+
+// ---- NEEDS FIX: the repository's own files (services/fileValidation.js, fixtures in test/fixtures/needs-fix) ----
+const FIX = path.join(__dirname, "fixtures", "needs-fix");
+const cloneFixture = (name, extra = {}) => async (_u, d) => { fs.cpSync(path.join(FIX, name), d, { recursive: true }); for (const [f, text] of Object.entries(extra)) fs.writeFileSync(path.join(d, f), text); };
+const DOCKER_PARSE_ERROR = "docker build failed (exit 1): Dockerfile:1\n--------------------\n   1 | >>> FORM python:3.11-slim\n--------------------\nERROR: failed to build: failed to solve: dockerfile parse error on line 1: unknown instruction: FORM (did you mean FROM?)";
+const YAML_ERROR = "kubectl security dry-run failed (exit 1): error parsing k8s/deployment.yaml: error converting YAML to JSON: yaml: line 17: did not find expected '-' indicator";
+const TF_INVALID = JSON.stringify({ valid: false, diagnostics: [{ severity: "error", summary: "Unsupported argument", detail: "An argument named \"valeu\" is not expected here. Did you mean \"value\"?", range: { filename: "main.tf", start: { line: 6 } } }] });
+const tf = valid => ({ run: async (_bin, args) => (args[0] === "init" ? { code: 0, stdout: "", stderr: "" } : { code: valid ? 0 : 1, stdout: valid ? JSON.stringify({ valid: true, diagnostics: [] }) : TF_INVALID, stderr: "" }) });
+const needsFix = check => error => { assert.equal(error.code, "NEEDS_FIX"); assert.equal(error.nonRetryable, true); check(error.problems); return true; };
+
+test("NEEDS FIX: the repository's broken Dockerfile stops before the image is used, with file, line, error and hint", async () => {
+  const labels = [];
+  const c = setup({ gitClone: cloneFixture("broken-dockerfile"), runCmd: async label => { labels.push(label); if (label === "docker build") throw new Error(DOCKER_PARSE_ERROR); return undefined; } });
+  await assert.rejects(c.deployProject(4, 9, { runCmd: c.runCmd }), needsFix(p => {
+    assert.equal(p.length, 1);
+    assert.deepEqual([p[0].kind, p[0].file, p[0].line], ["dockerfile", "Dockerfile", 1]);
+    assert.match(p[0].error, /unknown instruction: FORM/); assert.match(p[0].hint, /"FORM" is not a Dockerfile instruction/);
+  }));
+  for (const step of ["docker image inspect", "trivy image scan", "minikube image load", "kubectl apply"]) assert.equal(labels.includes(step), false, step);
+  assert.equal(history(c.queries, "FAILED").length, 1);
+});
+
+test("a generated Dockerfile that fails to build is an ordinary failure, never NEEDS FIX", async () => {
+  const c = setup({ runCmd: async label => { if (label === "docker build") throw new Error("docker build failed (exit 1): ERROR: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1"); return undefined; } });
+  await assert.rejects(c.deployProject(4, 9, { runCmd: c.runCmd }), error => { assert.notEqual(error.code, "NEEDS_FIX"); return true; });
+});
+
+test("an infrastructure error while building the user's Dockerfile is not NEEDS FIX", async () => {
+  const c = setup({ gitClone: cloneFixture("broken-dockerfile"), runCmd: async label => { if (label === "docker build") throw new Error("docker build failed (exit 1): Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"); return undefined; } });
+  await assert.rejects(c.deployProject(4, 9, { runCmd: c.runCmd }), error => { assert.notEqual(error.code, "NEEDS_FIX"); assert.match(error.message, /Docker daemon/); return true; });
+});
+
+test("NEEDS FIX: the repository's broken Kubernetes manifest (client dry-run), file and line from kubectl", async () => {
+  const labels = [];
+  const c = setup({ gitClone: cloneFixture("broken-manifest"), runCmd: async label => { labels.push(label); if (label === "kubectl security dry-run") throw new Error(YAML_ERROR); return undefined; } });
+  await assert.rejects(c.deployProject(4, 9, { runCmd: c.runCmd }), needsFix(p => {
+    assert.deepEqual([p[0].kind, p[0].file, p[0].line], ["manifest", "k8s/deployment.yaml", 17]);
+    assert.match(p[0].hint, /indentation/);
+  }));
+  assert.equal(labels.includes("minikube image load"), false); assert.equal(labels.includes("kubectl server dry-run"), false);
+});
+
+test("NEEDS FIX: a Kyverno denial of the repository's own manifests names the rule, the file and the line", async () => {
+  const labels = [];
+  const c = setup({ gitClone: cloneFixture("clean"), runCmd: async label => { labels.push(label); if (label === "kubectl server dry-run") throw new Error(KYVERNO_DENIAL); return undefined; } });
+  await assert.rejects(c.deployProject(4, 9, { runCmd: c.runCmd, terraform: tf(true) }), needsFix(p => {
+    assert.deepEqual([p[0].kind, p[0].file, p[0].line], ["kyverno", "k8s/deployment.yaml", 4]);
+    assert.match(p[0].error, /require-run-as-non-root/); assert.match(p[0].hint, /runAsNonRoot: true/);
+  }));
+  assert.equal(labels.includes("kubectl apply"), false);
+});
+
+test("NEEDS FIX: broken Terraform (terraform validate) is reported together with a broken Dockerfile", async () => {
+  const c = setup({ gitClone: cloneFixture("broken-terraform", { Dockerfile: "FORM python:3.11-slim\n" }), runCmd: async label => { if (label === "docker build") throw new Error(DOCKER_PARSE_ERROR); return undefined; } });
+  await assert.rejects(c.deployProject(4, 9, { runCmd: c.runCmd, terraform: tf(false) }), needsFix(p => {
+    assert.deepEqual(p.map(x => [x.kind, x.file, x.line]), [["terraform", "main.tf", 6], ["dockerfile", "Dockerfile", 1]]);
+    assert.match(p[0].error, /Unsupported argument/);
+  }));
+});
+
+test("the repository's own valid files are used and recorded as existing on the run", async () => {
+  const c = setup({ gitClone: cloneFixture("clean"), query: sql => (sql.includes("SELECT id FROM pipeline_executions") ? { rows: [{ id: 55 }] } : null) });
+  const labels = [];
+  const runCmd = async (...a) => { labels.push(a[0]); return c.runCmd(...a); };
+  // The mocked cluster reports the image of a manual run, so a run-bound deploy stops at the final image check:
+  // well after validation, build, Kyverno dry-run and apply, which is what this test needs.
+  await assert.rejects(c.deployProject(4, 9, { runCmd, executionId: 55, terraform: tf(true) }), /instead of current image/);
+  for (const step of ["docker build", "kubectl security dry-run", "kubectl server dry-run", "kubectl apply"]) assert.ok(labels.includes(step), step);
+  const manual = setup({ gitClone: cloneFixture("clean") });
+  const r = await manual.deployProject(4, 9, { runCmd: manual.runCmd, terraform: tf(true) });
+  assert.equal(r.dockerfileSource, "existing"); assert.equal(r.manifestSource, "existing");
+  const recorded = c.queries.find(q => q.sql.includes("SET file_sources"));
+  assert.deepEqual(JSON.parse(recorded.params[0]), { dockerfile: "existing", manifests: "existing", terraform: "existing" });
+  assert.deepEqual(recorded.params.slice(1), [55, 4]);
+});
+
+test("missing files are generated and recorded as generated (Terraform: none for a project without EKS)", async () => {
+  const c = setup({ gitClone: cloneFixture("broken-terraform", {}), query: sql => (sql.includes("SELECT id FROM pipeline_executions") ? { rows: [{ id: 56 }] } : null) });
+  await c.deployProject(4, 9, { runCmd: c.runCmd, executionId: 56, terraform: tf(true) }).catch(() => {});
+  assert.deepEqual(JSON.parse(c.queries.find(q => q.sql.includes("SET file_sources")).params[0]), { dockerfile: "generated", manifests: "generated", terraform: "existing" });
+  const plain = setup({ query: sql => (sql.includes("SELECT id FROM pipeline_executions") ? { rows: [{ id: 57 }] } : null) });
+  await plain.deployProject(4, 9, { runCmd: plain.runCmd, executionId: 57 }).catch(() => {});
+  assert.deepEqual(JSON.parse(plain.queries.find(q => q.sql.includes("SET file_sources")).params[0]), { dockerfile: "generated", manifests: "generated", terraform: "none" });
 });

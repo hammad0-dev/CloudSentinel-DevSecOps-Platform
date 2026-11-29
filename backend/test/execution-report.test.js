@@ -39,15 +39,19 @@ const scans123 = {
 };
 const deploy123 = { id: 65, status: 'SUCCESS', deployed_at: '2026-11-26T20:11:02.653Z' };
 
-test('stages: result and duration per stage in pipeline order; Deploy duration is derived', () => {
+test('stages: visible flow without a Deploy stage; the test environment (derived duration) is inside DAST', () => {
   const s = R.stages(e123, scans123, deploy123);
-  assert.deepEqual(s.map(x => x.stage), ['SAST', 'Dependency', 'IaC', 'Container image', 'Deploy', 'DAST']);
+  assert.deepEqual(s.map(x => x.stage), ['SAST', 'Dependency', 'IaC', 'Container image', 'DAST']);
   assert.ok(s.every(x => x.result === 'PASSED'));
   assert.equal(s[0].durationMs, 6571);
   assert.equal(R.ms(new Date('2026-11-26T20:11:02.675Z'), new Date('2026-11-26T20:11:02.803Z')), 128); // pg Date objects keep ms
-  assert.equal(s[4].durationMs, 18442); assert.equal(s[4].durationDerived, true);
+  assert.equal(s[4].testEnvironment.status, 'ready'); assert.equal(s[4].testEnvironment.stagingUrl, deploy123.staging_url || null);
+  assert.equal(s[4].testEnvironment.durationMs, 18442); assert.equal(s[4].testEnvironment.durationDerived, true);
   const blocked = R.stages({ ...e123, status: 'STAGE_FAILED', stages_completed: 'SAST' }, { sast: scans123.sast, dependency: scans123.dependency }, null);
-  assert.equal(blocked[1].result, 'BLOCKED'); assert.equal(blocked[2].result, 'NOT_RUN'); assert.equal(blocked[4].result, 'NOT_RUN');
+  assert.equal(blocked[1].result, 'BLOCKED'); assert.equal(blocked[2].result, 'NOT_RUN'); assert.equal(blocked[4].result, 'NOT_RUN'); assert.equal(blocked[4].testEnvironment.status, 'not run');
+  const fix = R.stages({ ...e123, status: 'NEEDS_FIX', stages_completed: 'SAST, Dependency, IaC' }, { sast: scans123.sast, dependency: scans123.dependency, iac: scans123.iac }, { id: 9, status: 'FAILED', deployed_at: null });
+  assert.equal(fix[4].result, 'NEEDS_FIX'); assert.equal(fix[4].testEnvironment.status, 'needs fix'); assert.equal(fix[4].testEnvironment.stagingUrl, null);
+  assert.equal(R.stages({ ...e123, status: 'ERROR', stages_completed: 'SAST, Dependency, IaC' }, scans123, { id: 9, status: 'FAILED' })[4].testEnvironment.status, 'failed');
   assert.equal(R.stages(e123, { ...scans123, image: { ...scans123.image, status: 'BLOCKED' } }, deploy123)[3].result, 'BLOCKED');
 });
 
@@ -59,7 +63,11 @@ test('engines: ML model name/version per stage; Trivy version only where the sca
   assert.equal(e.Dependency.version, '0.52.2');
   assert.equal(e.IaC.version, null); assert.match(e.IaC.versionNote, /dependency stage of this run used Trivy 0\.52\.2/);
   assert.match(e.IaC.name, /trivy-config-v1/);
-  assert.equal(R.engines({ sast: { id: 1, scan_engine: 'sonar' } }).SAST.name, 'SonarQube (legacy)');
+  assert.match(R.engines({ sast: { id: 1, scan_engine: 'sonar' } }).SAST.name, /^Legacy SAST engine/);
+  const legacy = R.engines({ sast: { id: 1, scan_engine: 'sonar' }, dast: { id: 2, scan_engine: 'zap' } });
+  assert.doesNotMatch(JSON.stringify([legacy.SAST.name, legacy.DAST.name, R.gateRules()]), /Sonar|ZAP/i);
+  assert.ok(!R.gateRules().rules.some(r => r.stage === 'Deploy'));
+  assert.deepEqual(R.gateRules().rules.filter(r => r.engine).map(r => [r.stage, r.engine]), [['SAST', 'ml-sast'], ['DAST', 'ml-dast']]);
   assert.equal(R.trivyVersion('no tools'), null);
 });
 
@@ -133,9 +141,9 @@ test('route: report carries source, timeline, engines, rules, inventory and ID; 
   assert.match(b.report.id, /^CSR-123-[a-f0-9]{12}$/); assert.ok(Date.parse(b.report.generatedAt));
   assert.deepEqual([b.source.repository, b.source.branch, b.source.commit, b.source.message], ['https://github.com/o/python-clean', 'main', sha, 'ci: retrigger']);
   assert.equal(b.timing.durationMs, 35328);
-  assert.equal(b.stages.length, 6);
+  assert.equal(b.stages.length, 5);
   assert.equal(b.engines.SAST.version, '3.0.0'); assert.equal(b.engines.Dependency.version, '0.52.2');
-  assert.ok(b.gateRules.rules.length >= 6);
+  assert.ok(b.gateRules.rules.length >= 5);
   assert.deepEqual(b.findings.dependency.map(f => f.pkg_name), ['flask']);
   assert.deepEqual(b.inventory.dependencyClean.map(f => f.pkg_name), ['Flask-WTF', 'waitress']);
   assert.equal(b.counts.total, 1); assert.equal(b.counts.bySeverity.UNKNOWN, 0);

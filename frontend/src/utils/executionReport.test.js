@@ -31,11 +31,12 @@ test("durations and engine labels", () => {
   assert.equal(engineLabel(r123.engines.IaC), "Trivy config, version not recorded for this stage");
   assert.equal(engineLabel(null), "—");
 });
-test("stage rows carry result, duration and engine", () => {
+test("stage rows carry result, duration and engine; an old report's Deploy row is folded into DAST", () => {
   const rows = getStageRows(r123);
   assert.equal(rows[0].engine, "ml-sast-v3-ensemble 3.0.0 (model f28cc42baae8)");
-  assert.equal(rows[1].duration, "18.4 s (derived)");
-  assert.match(rows[1].engine, /Kyverno/);
+  assert.deepEqual(rows.map((r) => r.stage), ["SAST", "IaC"], "no Deploy row");
+  const legacy = getStageRows({ ...r123, stages: [...r123.stages, { stage: "DAST", result: "PASSED" }] });
+  assert.equal(legacy.at(-1).testEnvironment, "Test environment: ready");
 });
 test("clean SAST scan reads No findings; clean packages are labelled, not findings", () => {
   assert.equal(getSastStatusText(r123), "No findings. The SAST scan completed with 0 issues.");
@@ -62,4 +63,28 @@ test("HTML export labels the staging URL and gives the port-forward command", ()
   const html = buildPrintableExecutionReport({ ...r123, execution: { ...r123.execution, project_id: 29 }, deployment: { staging_url: "http://192.168.49.2:32559", app_name: "test1" } });
   assert.ok(html.includes("http://192.168.49.2:32559 (reachable from the WSL host only)"));
   assert.ok(html.includes("kubectl --context minikube -n cloudsentinel-p-29 port-forward service/test1 8080:80"));
+});
+
+// Visible flow, test environment inside DAST, files used and NEEDS FIX (docs/pipeline-files.md).
+import { getFileSources, getNeedsFix } from "./executionReport.js";
+const fixReport = {
+  ...r123,
+  execution: { id: 140, status: "NEEDS_FIX", file_sources: { dockerfile: "existing", manifests: "generated", terraform: "existing" },
+    needs_fix: { problems: [{ kind: "dockerfile", file: "Dockerfile", line: 1, error: "unknown instruction: FORM", hint: "Check its spelling" }, { kind: "terraform", file: "infra/main.tf", line: 6, error: "Unsupported argument", hint: "Remove it" }] } },
+  stages: [{ stage: "SAST", result: "PASSED" }, { stage: "Dependency", result: "PASSED" }, { stage: "IaC", result: "PASSED" }, { stage: "DAST", result: "NEEDS_FIX", testEnvironment: { status: "needs fix", stagingUrl: null } }],
+};
+test("DAST row shows the test environment and the staging URL", () => {
+  const rows = getStageRows({ ...r123, stages: [{ stage: "DAST", result: "PASSED", testEnvironment: { status: "ready", stagingUrl: "http://192.168.49.2:30123" } }] });
+  assert.equal(rows[0].testEnvironment, "Test environment: ready · Staging URL: http://192.168.49.2:30123");
+  assert.equal(getStageRows(fixReport).at(-1).testEnvironment, "Test environment: needs fix");
+});
+test("files used (existing / generated) and NEEDS FIX problems, also in the HTML export", () => {
+  assert.deepEqual(getFileSources(fixReport), [{ file: "Dockerfile", source: "existing" }, { file: "Kubernetes manifests", source: "generated" }, { file: "Terraform", source: "existing" }]);
+  assert.deepEqual(getFileSources({ deployment: { dockerfile_source: "generated", manifest_source: "existing" } }), [{ file: "Dockerfile", source: "generated" }, { file: "Kubernetes manifests", source: "existing" }]);
+  assert.deepEqual(getNeedsFix(fixReport).map((p) => p.location), ["Dockerfile line 1", "infra/main.tf line 6"]);
+  assert.deepEqual(getNeedsFix(r123), []);
+  const html = buildPrintableExecutionReport(fixReport);
+  assert.match(html, /<h2>NEEDS FIX<\/h2>/); assert.match(html, /Dockerfile line 1<\/strong>: unknown instruction: FORM<br>How to fix: Check its spelling/);
+  assert.match(html, /Fix the file and push again/); assert.match(html, /<strong>Dockerfile:<\/strong> existing/);
+  assert.match(html, /Test environment: needs fix/); assert.doesNotMatch(html, />Deploy</);
 });

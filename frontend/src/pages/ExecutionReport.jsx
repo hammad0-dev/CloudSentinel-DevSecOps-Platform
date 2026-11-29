@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle, Download, ExternalLink, FileCode
 import PageHeader from "../components/PageHeader";
 import StagingAccess from "../components/StagingAccess";
 import api from "../lib/api";
-import { SEVERITIES, buildPrintableExecutionReport, downloadReport, formatDuration, getCleanPackagesText, getDetailedFindingCount, getDetailedFindingGroups, getFindingDetails, getFindingIdentifier, getFindingLocation, getKubernetesSummary, getSastStatusText, getSastSummaryCount, getStageRows, normalizeSeverity, shortCommit } from "../utils/executionReport";
+import { SEVERITIES, buildPrintableExecutionReport, downloadReport, formatDuration, getCleanPackagesText, getDetailedFindingCount, getDetailedFindingGroups, getFindingDetails, getFindingIdentifier, getFindingLocation, getKubernetesSummary, getSastStatusText, getSastSummaryCount, getStageRows, getFileSources, getNeedsFix, normalizeSeverity, shortCommit } from "../utils/executionReport";
 
 const display = (v) => (v === null || v === undefined || v === "" ? "—" : String(v));
 const safeUrl = (v) => { try { const u = new URL(v); return ["http:", "https:"].includes(u.protocol) ? u.href : null; } catch { return null; } };
@@ -74,7 +74,8 @@ export default function ExecutionReport() {
   const { execution, deployment, scans = {}, counts = {}, gates = {}, source = {}, timing = {}, gateRules = {} } = merged;
   const meta = merged.report || {};
   const staging = safeUrl(deployment?.staging_url);
-  const gatesList = [["Static security", gates.staticPassed], ["Image security", gates.imagePassed], ["Deployment", gates.deploymentSucceeded], ["DAST", gates.dastCompleted]];
+  const gatesList = [["Static security", gates.staticPassed], ["Image security", gates.imagePassed], ["DAST test environment", gates.deploymentSucceeded], ["DAST", gates.dastCompleted]];
+  const fileSources = getFileSources(merged), needsFix = getNeedsFix(merged);
   const json = () => downloadReport(JSON.stringify(merged, null, 2), "application/json", `cloudsentinel-execution-${executionId}.json`);
   const html = () => downloadReport(buildPrintableExecutionReport(merged), "text/html", `cloudsentinel-execution-${executionId}.html`);
   const stageRows = getStageRows(merged), clean = getCleanPackagesText(merged);
@@ -100,8 +101,15 @@ export default function ExecutionReport() {
         <Field label="Duration">{execution.completed_at ? formatDuration(timing.durationMs) : "In progress"}</Field>
         <Field label="Report ID" mono>{display(meta.id)}</Field>
         <Field label="Generated at">{meta.generatedAt ? new Date(meta.generatedAt).toLocaleString() : "—"}</Field>
-        {execution.failure_reason && <div className="sm:col-span-2 xl:col-span-4 text-[var(--accent-red)] text-sm">{execution.failure_reason}</div>}
+        {execution.failure_reason && <div className={`sm:col-span-2 xl:col-span-4 text-sm ${execution.status === "NEEDS_FIX" ? "text-amber-300" : "text-[var(--accent-red)]"}`}>{execution.failure_reason}</div>}
+        {fileSources.length > 0 && <div className="sm:col-span-2 xl:col-span-4 flex flex-wrap gap-2 text-xs">{fileSources.map((f) => <span key={f.file} className="px-2 py-0.5 rounded border border-[var(--border-subtle)]">{f.file}: {f.source === "existing" ? "existing (your file)" : f.source}</span>)}</div>}
       </div>
+
+      {needsFix.length > 0 && <div role="alert" className="card p-5 border border-amber-500/40">
+        <h2 className="font-semibold text-amber-300">NEEDS FIX: a file in your repository must be fixed</h2>
+        <ul className="mt-2 space-y-2 text-sm">{needsFix.map((p, i) => <li key={i}><span className="font-mono">{p.location}</span>: <span className="text-red-300">{p.error}</span>{p.hint && <div className="text-[var(--text-secondary)]">How to fix: {p.hint}</div>}</li>)}</ul>
+        <p className="mt-2 font-semibold">Fix the file and push again. The next push runs the pipeline again and continues to DAST and Promote when your files are valid.</p>
+      </div>}
 
       <div className="card overflow-auto">
         <h2 className="font-semibold p-4 border-b border-[var(--border-subtle)]">Pipeline stages</h2>
@@ -111,14 +119,14 @@ export default function ExecutionReport() {
             <tbody>{stageRows.map((s) => (
               <tr key={s.stage} className="border-b border-[var(--border-subtle)]">
                 <td className="p-3">{s.stage}</td>
-                <td className={`p-3 font-semibold ${resultClass(s.result)}`}><span className="inline-flex items-center gap-1">{s.result === "PASSED" ? <CheckCircle size={13} /> : ["BLOCKED", "FAILED"].includes(s.result) ? <XCircle size={13} /> : null}{s.result.replace("_", " ")}</span></td>
+                <td className={`p-3 font-semibold ${resultClass(s.result)}`}><span className="inline-flex items-center gap-1">{s.result === "PASSED" ? <CheckCircle size={13} /> : ["BLOCKED", "FAILED"].includes(s.result) ? <XCircle size={13} /> : null}{s.result.replace("_", " ")}</span>{s.testEnvironment && <span className="block text-xs font-normal text-[var(--text-secondary)] break-all">{s.testEnvironment}</span>}</td>
                 <td className="p-3">{s.duration}</td>
                 <td className="p-3 text-[var(--text-secondary)]">{s.engine}</td>
               </tr>))}
             </tbody>
           </table>
         ) : <p className="p-4 text-[var(--text-secondary)]">No stage records.</p>}
-        <p className="px-4 py-2 text-xs text-[var(--text-tertiary)]">Deploy has no stored start time; its duration runs from the end of the previous stage.</p>
+        <p className="px-4 py-2 text-xs text-[var(--text-tertiary)]">DAST runs against a Minikube test environment that is deployed first (shown in the DAST row).</p>
       </div>
 
       <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">{gatesList.map(([name, passed]) => <div className="card p-4" key={name}><p className="text-sm text-[var(--text-secondary)]">{name} gate</p><p className={`mt-2 font-semibold ${passed === true ? "text-green-400" : passed === false ? "text-red-400" : "text-[var(--text-secondary)]"}`}>{passed === true ? "Passed" : passed === false ? "Not passed" : "Not evaluated"}</p></div>)}</div>
@@ -139,8 +147,8 @@ export default function ExecutionReport() {
 
       <div className="grid md:grid-cols-2 gap-4">
         <div className="card p-5">
-          <h2 className="font-semibold mb-3">Deployment and image identity</h2>
-          <p className="text-sm text-[var(--text-secondary)]">Deployment status</p><p>{display(deployment?.status)}</p>
+          <h2 className="font-semibold mb-3">DAST test environment and image identity</h2>
+          <p className="text-sm text-[var(--text-secondary)]">Test environment status</p><p>{display(deployment?.status)}</p>
           <p className="text-sm text-[var(--text-secondary)] mt-3">Image</p><p className="font-mono text-xs break-all">{display(deployment?.image_tag || scans.image?.image_tag)}</p>
           <p className="text-sm text-[var(--text-secondary)] mt-3">DAST scan mode</p><p>{scans.dast?.scan_mode || "Legacy / unknown"}</p>
           <p className="text-sm text-[var(--text-secondary)] mt-3">Staging URL</p>

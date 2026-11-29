@@ -23,6 +23,7 @@ const { SERVICE_ACCOUNT, ensureProjectRbac } = require("./kubernetesRbac");
 const { serverDryRun } = require("./kubernetesPolicy");
 const { createImageIdentity } = require("./imageIdentity");
 const { scanContainerImage } = require("./imageVulnerabilityScan");
+const fileValidation = require("./fileValidation");
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const DEPLOY_TIMEOUT_MS = 20 * 60 * 1000; // 20 min per stage
@@ -368,7 +369,7 @@ async function deployProject(projectId, userId, options = {}) {
 
     // 1. Load only a project owned by the trusted authenticated user context.
     const projRes = await pool.query(
-      "SELECT id, name, repo_url, github_token, is_private FROM projects WHERE id = $1 AND user_id = $2",
+      "SELECT id, name, repo_url, github_token, is_private, to_jsonb(projects)->>'promote_target' AS promote_target FROM projects WHERE id = $1 AND user_id = $2",
       [projectId, userId]
     );
     if (!projRes.rows.length) throw new Error(`Project ${projectId} not found or not accessible`);
@@ -447,6 +448,24 @@ async function deployProject(projectId, userId, options = {}) {
       fs.writeFileSync(path.join(generatedDir, ".appname"), safeAppName, "utf8");
     }
 
+    // Record per file kind whether the repository's own file or a generated one is used (migration 030; a database
+    // without it still deploys).
+    const found = fileValidation.detect(cloneDir);
+    const fileSources = { dockerfile: dockerfileSource, manifests: manifestSource, terraform: found.terraform === "existing" ? "existing" : project.promote_target === "eks" ? "generated" : "none" };
+    if (pipelineExecutionId !== null) {
+      await pool.query("UPDATE pipeline_executions SET file_sources = $1 WHERE id = $2 AND project_id = $3", [JSON.stringify(fileSources), pipelineExecutionId, projectId])
+        .catch(e => console.warn(`[deploy] file sources not stored (apply migration 030): ${e.message}`));
+    }
+    // NEEDS FIX (services/fileValidation.js): problems in the user's OWN files are collected here; generated files
+    // are never checked this way (their errors stay ordinary failures), and infrastructure errors are not collected.
+    const problems = [];
+    const ownManifestFiles = manifestSource === "existing" ? fs.readdirSync(manifestDir).filter(f => /\.ya?ml$/.test(f)).map(f => path.relative(cloneDir, path.join(manifestDir, f))) : [];
+    if (fileSources.terraform === "existing") {
+      const tf = await fileValidation.terraformValidate(cloneDir, found.terraformDirs, options.terraform || {});
+      problems.push(...tf.problems);
+      if (tf.reason) console.warn(`[deploy] terraform validate: ${tf.reason}`);
+    }
+
     // Derive safeAppName from existing manifests or generated
     let safeAppName;
     const appNameFile = path.join(manifestDir, ".appname");
@@ -458,7 +477,35 @@ async function deployProject(projectId, userId, options = {}) {
 
     // 6. Docker build
     console.log(`[deploy] Building Docker image: ${imageTag}`);
-    await execute("docker build", "docker", ["build", "-t", imageTag, "."], cloneDir);
+    let built = true;
+    try {
+      await execute("docker build", "docker", ["build", "-t", imageTag, "."], cloneDir);
+    } catch (buildErr) {
+      if (dockerfileSource !== "existing" || fileValidation.isInfra(buildErr.message)) throw buildErr;
+      built = false;
+      problems.push(fileValidation.dockerProblem(buildErr.message, fs.readFileSync(dockerfilePath, "utf8")));
+    }
+
+    // 6b. Validate the rendered resources structurally before anything else uses the image.
+    let rendered = null;
+    try {
+      const dryRunResources = await execute(
+        "kubectl security dry-run",
+        "kubectl",
+        ["create", "--dry-run=client", "--namespace", namespace, "-f", manifestDir, "-o", "json"],
+        cloneDir,
+        60000
+      );
+      rendered = renderManifestWithImage(dryRunResources, safeAppName, namespace, imageTag);
+    } catch (manifestErr) {
+      if (manifestSource !== "existing" || fileValidation.isInfra(manifestErr.message)) throw manifestErr;
+      problems.push(...fileValidation.manifestProblems(manifestErr.message, { repoDir: cloneDir, files: ownManifestFiles }));
+    }
+    if (problems.length) throw new fileValidation.NeedsFixError(problems);
+    if (!built) throw new Error("docker build failed");
+    const renderedManifestPath = path.join(cloneDir, ".cloudsentinel-rendered.json");
+    fs.writeFileSync(renderedManifestPath, rendered.renderedJson, "utf8");
+
     const localImageId = await execute("docker image inspect", "docker", ["image", "inspect", "--format={{.Id}}", imageTag], cloneDir, 30000);
     if (!/^sha256:[a-f0-9]{64}$/i.test(localImageId)) throw new Error("Docker did not return a valid local image ID");
 
@@ -474,18 +521,6 @@ async function deployProject(projectId, userId, options = {}) {
     console.log(`[deploy] Loading image into Minikube`);
     await execute("minikube image load", "minikube", ["image", "load", imageTag], cloneDir, 10 * 60 * 1000);
 
-    // 8. Validate the rendered resources structurally before applying anything.
-    const dryRunResources = await execute(
-      "kubectl security dry-run",
-      "kubectl",
-      ["create", "--dry-run=client", "--namespace", namespace, "-f", manifestDir, "-o", "json"],
-      cloneDir,
-      60000
-    );
-    const rendered = renderManifestWithImage(dryRunResources, safeAppName, namespace, imageTag);
-    const renderedManifestPath = path.join(cloneDir, ".cloudsentinel-rendered.json");
-    fs.writeFileSync(renderedManifestPath, rendered.renderedJson, "utf8");
-
     // 8b. Least-privilege namespace RBAC (FE-3), then admission policy validation (FE-4):
     // a server-side dry-run runs Kyverno; an Enforce-mode denial fails the stage (FE-5).
     await ensureProjectRbac(project.id, namespace, execute, cloneDir);
@@ -494,6 +529,13 @@ async function deployProject(projectId, userId, options = {}) {
       policyValidation = await serverDryRun(execute, namespace, renderedManifestPath, cloneDir);
     } catch (policyErr) {
       policyValidation = policyErr.policyValidation || null;
+      // The user's own manifests: a Kyverno denial or an invalid object is NEEDS FIX (file, line, rule, hint).
+      if (manifestSource === "existing" && !fileValidation.isInfra(policyErr.message)) {
+        const denial = policyErr.policyValidation;
+        throw new fileValidation.NeedsFixError(denial?.blockedByPolicy
+          ? fileValidation.kyvernoProblems({ resources: denial.resources, violations: denial.violations }, { repoDir: cloneDir, files: ownManifestFiles })
+          : fileValidation.manifestProblems(policyErr.message, { repoDir: cloneDir, files: ownManifestFiles }));
+      }
       throw policyErr;
     }
 
@@ -666,4 +708,20 @@ function selectCurrentPod(pods, containerName, hash, imageTag) {
   return ready[0];
 }
 
-module.exports = { deployProject, detectContainerPort, generateDockerfileContent, generateK8sManifests, getProjectNamespace, currentPodTemplateHash, selectCurrentPod };
+// IaC stage: put the files the deploy stage would generate into the scanned checkout (only those the repository
+// does not have), so the IaC scan covers whichever files are used. Returns the file sources.
+function materializeForScan(repoDir, { projectId, projectName, promoteTarget = "none" }) {
+  const found = require("./fileValidation").detect(repoDir);
+  const stack = detectStack(repoDir);
+  if (found.dockerfile !== "existing") fs.writeFileSync(path.join(repoDir, "Dockerfile"), generateDockerfileContent(stack, repoDir), "utf8");
+  if (found.manifests !== "existing") {
+    const { deployment, service } = generateK8sManifests(projectName || `project-${projectId}`, `cloudsentinel/p-${projectId}:scan`, detectContainerPort(stack, repoDir), stack, getProjectNamespace(projectId));
+    const dir = path.join(repoDir, "k8s-generated");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "deployment.yaml"), deployment, "utf8");
+    fs.writeFileSync(path.join(dir, "service.yaml"), service, "utf8");
+  }
+  return require("./fileValidation").sources(found, { promoteTarget });
+}
+
+module.exports = { materializeForScan, detectStack, deployProject, detectContainerPort, generateDockerfileContent, generateK8sManifests, getProjectNamespace, currentPodTemplateHash, selectCurrentPod };

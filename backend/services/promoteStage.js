@@ -119,7 +119,7 @@ async function promote(ctx, deps) {
   if (settings.target !== 'eks') return { stage: 'Promote', status: 'NOT_CONFIGURED' }; // existing behaviour, nothing recorded
   const required = deps.required || requiredStages();
   const missing = required.filter(s => !stagesCompleted.includes(s));
-  if (earlierFailed || missing.length) return done(STATUS.NOT_RUN, `earlier stage did not pass: ${missing.join(', ') || 'pipeline failed'}`);
+  if (earlierFailed || missing.length) return done(STATUS.NOT_RUN, `earlier stage did not pass: ${[...new Set(missing.map(s => (s === 'Deploy' ? 'DAST (test environment)' : s)))].join(', ') || 'pipeline failed'}`);
   if (!/^[a-f0-9]{40}$/.test(image.sourceCommit || '') || !/^sha256:[a-f0-9]{64}$/.test(image.localImageId || '')) return done(STATUS.FAILED, 'staging image identity (commit SHA and image ID) missing');
   const cfg = deps.config;
   if (cfg.problems.length) return done(STATUS.SKIPPED, `target unavailable: ${cfg.problems.join('; ')}`);

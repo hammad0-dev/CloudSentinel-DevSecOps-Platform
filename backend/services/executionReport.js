@@ -48,8 +48,18 @@ function scanResult(name, scan, completed, execution) {
   return 'FAILED';
 }
 
-// One row per stage in pipeline order. Deploy has no stored start time; its duration is measured from the end of
-// the previous recorded stage (image scan, else IaC) and flagged as derived.
+// The Minikube test deploy that DAST runs against. Not a stage of its own in the visible flow
+// (SAST -> Dependency -> IaC -> DAST -> Promote): it is reported inside the DAST row. It has no stored start time;
+// its duration is measured from the end of the previous recorded stage (image scan, else IaC) and flagged as derived.
+function testEnvironment(execution, completed, scans = {}, deployment = null) {
+  const status = completed.includes('Deploy') || deployment?.status === 'SUCCESS' ? 'ready'
+    : execution?.status === 'NEEDS_FIX' ? 'needs fix' : deployment ? 'failed' : 'not run';
+  const start = scans.image?.completed_at || scans.iac?.completed_at || null;
+  return { status, stagingUrl: status === 'ready' ? deployment?.staging_url || null : null, deploymentId: deployment?.id || null,
+    durationMs: deployment ? ms(start, deployment.deployed_at) : null, durationDerived: !!deployment };
+}
+
+// One row per stage in pipeline order (the visible flow; the test environment is part of the DAST row).
 function stages(execution, scans = {}, deployment = null) {
   const completed = completedList(execution);
   const row = (stage, scan, result, extra = {}) => ({ stage, result, status: scan?.status || null, scanId: scan?.id || null, startedAt: scan?.started_at || null, completedAt: scan?.completed_at || null, durationMs: ms(scan?.started_at, scan?.completed_at), ...extra });
@@ -59,9 +69,8 @@ function stages(execution, scans = {}, deployment = null) {
     row('IaC', scans.iac, scanResult('IaC', scans.iac, completed, execution)),
     row('Container image', scans.image, !scans.image ? 'NOT_RUN' : scans.image.status === 'COMPLETED' ? 'PASSED' : scans.image.status === 'BLOCKED' ? 'BLOCKED' : scans.image.status === 'RUNNING' ? 'RUNNING' : 'FAILED'),
   ];
-  const deployStart = scans.image?.completed_at || scans.iac?.completed_at || null;
-  out.push({ stage: 'Deploy', result: completed.includes('Deploy') ? 'PASSED' : deployment ? (deployment.status === 'SUCCESS' ? 'PASSED' : 'FAILED') : 'NOT_RUN', status: deployment?.status || null, scanId: deployment?.id || null, startedAt: deployment ? deployStart : null, completedAt: deployment?.deployed_at || null, durationMs: deployment ? ms(deployStart, deployment.deployed_at) : null, durationDerived: !!deployment });
-  out.push(row('DAST', scans.dast, scanResult('DAST', scans.dast, completed, execution)));
+  const env = testEnvironment(execution, completed, scans, deployment);
+  out.push(row('DAST', scans.dast, env.status === 'needs fix' && !scans.dast ? 'NEEDS_FIX' : scanResult('DAST', scans.dast, completed, execution), { testEnvironment: env }));
   const active = scans.activeDast;
   if (active && active.status !== 'UNAVAILABLE') out.push({ stage: 'Active DAST', result: String(active.status || '').startsWith('COMPLETED') ? 'PASSED' : active.status === 'BLOCKED' ? 'BLOCKED' : 'FAILED', status: active.status || null, scanId: null, startedAt: null, completedAt: active.created_at || null, durationMs: Number.isFinite(Number(active.duration_ms)) ? Number(active.duration_ms) : null });
   return out;
@@ -75,7 +84,7 @@ function mlEngine(scan, kind) {
   if (scan.scan_engine === 'ml' || p?.engine === 'ml') {
     return { engine: 'ml', name: p?.model?.name || null, version: p?.model?.version || null, modelSha256: shortSha(p?.model?.sha256), status: p?.model?.status || null, tool: p?.tool ? String(p.tool).slice(0, 200) : null };
   }
-  return { engine: scan.scan_engine || 'legacy', name: kind === 'SAST' ? 'SonarQube (legacy)' : 'OWASP ZAP (legacy)', version: null, tool: p?.tool ? String(p.tool).slice(0, 200) : null };
+  return { engine: scan.scan_engine || 'legacy', name: `Legacy ${kind} engine (benchmark only, not the ML engine)`, version: null, tool: null };
 }
 
 function trivyVersion(sbomHead) {
@@ -108,12 +117,11 @@ function gateRules(env = process.env) {
   return {
     note: 'Current server configuration at report generation time.',
     rules: [
-      { stage: 'SAST', blocks: 'CRITICAL or HIGH security vulnerabilities, unreviewed security hotspots and unclassified findings', why: 'Exploitable code flaws must be fixed or reviewed before deployment; maintainability findings (code smells, bugs) do not block.' },
+      { stage: 'SAST', engine: 'ml-sast', blocks: 'CRITICAL or HIGH security vulnerabilities, unreviewed security hotspots and unclassified findings', why: 'Exploitable code flaws must be fixed or reviewed before deployment; maintainability findings (code smells, bugs) do not block.' },
       { stage: 'Dependency', blocks: dep.rule, why: 'Known vulnerable packages with an available upgrade must be upgraded; CRITICAL blocks even without a fix.', config: 'DEPENDENCY_GATE_SEVERITIES / DEPENDENCY_GATE_UNFIXED_SEVERITIES', valid: dep.valid },
       { stage: 'IaC', blocks: `any CRITICAL misconfiguration${secretScan.enabled(env) ? ', including committed secrets (Trivy secret scan)' : ' (committed-secret scan disabled by IAC_SECRET_SCAN=off)'}`, why: 'Critical infrastructure misconfigurations and leaked credentials are not deployable.' },
       { stage: 'Container image', blocks: img.rule, why: 'The built image must not ship known vulnerable OS or language packages that can be fixed.', config: 'IMAGE_GATE_SEVERITIES / IMAGE_GATE_UNFIXED_SEVERITIES', valid: img.valid },
-      { stage: 'Deploy', blocks: 'Kubernetes server-side dry-run (Kyverno admission) rejections and failed rollouts', why: 'Workloads must satisfy the cluster admission policies.' },
-      { stage: 'DAST', blocks: 'scan failure only; passive DAST findings are reported, not blocking', why: 'Baseline DAST confirms the deployed app was scanned; findings feed governance review.' },
+      { stage: 'DAST', engine: 'ml-dast', blocks: 'scan failure; the test environment must be ready first (Docker build, Kubernetes server dry-run with Kyverno admission, rollout). Errors in your own Dockerfile, Kubernetes manifests or Terraform (terraform validate) end the run as NEEDS FIX before DAST; DAST findings are reported, not blocking', why: 'DAST needs a running copy of the app; the cluster admission policies apply to every workload, and the ML DAST findings feed governance review.' },
     ],
   };
 }
@@ -162,4 +170,4 @@ function pushSource(body) {
   return { branch, commit, message: commit ? message : null };
 }
 
-module.exports = { pushSource, ms, repositoryUrl, source, stages, engines, trivyVersion, gateRules, splitDependency, sastNote, reportId, admission, canonical };
+module.exports = { testEnvironment, pushSource, ms, repositoryUrl, source, stages, engines, trivyVersion, gateRules, splitDependency, sastNote, reportId, admission, canonical };
