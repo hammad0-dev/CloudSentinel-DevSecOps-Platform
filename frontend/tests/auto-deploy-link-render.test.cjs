@@ -28,13 +28,16 @@ for(const [name,status,body,expected] of [
 
 test('success: "Deployment started" with Close',()=>{const h=render({result:{ok:true}});assert.match(h,/role="status"[^>]*>Deployment started</);assert.match(h,/>Close<\/button>/);assert.doesNotMatch(h,/role="alert"|Confirm and deploy/);});
 
-test('the link project (29) is loaded behind the dialog instead of "Select a project"',()=>{
-  const old=global.window;global.window={location:{search:'?project=29&link=ad1.x',pathname:'/cloud'},history:{replaceState(){}}};
+test('the link project (29) is selected from the link URL when it is one of the user\'s projects; another user\'s id is ignored',()=>{
+  const sel=load('../src/lib/projectSelection.js','link-selection.cjs');
+  const mine=[{id:12,name:'A'},{id:29,name:'B'}];
+  assert.equal(sel.resolveSelection({projects:mine,fromUrl:'29',stored:'12',allowAll:false}),'29');
+  assert.equal(sel.resolveSelection({projects:mine,fromUrl:'31',stored:'',allowAll:false}),'12','an id outside the user\'s own list is never used');
+  const old=global.window;global.window={location:{search:'?project=29&link=ad1.x',pathname:'/cloud',href:'http://x/cloud?project=29&link=ad1.x'},history:{replaceState(){}}};
   try{
     const page=load('../src/pages/CloudDeployment.jsx','link-cloud.cjs');
-    const h=renderToStaticMarkup(React.createElement(page.default));
-    assert.match(h,/<option value="29" selected="">Project #29<\/option>/);
+    const h=renderToStaticMarkup(React.createElement(require('react-router-dom').MemoryRouter,null,React.createElement(page.default)));
     assert.doesNotMatch(h,/Select a project to read/);
-    assert.match(h,/Project #29/);
+    assert.match(h,/Loading your projects/);
   }finally{global.window=old;}
 });
