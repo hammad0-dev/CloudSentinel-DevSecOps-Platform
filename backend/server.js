@@ -68,6 +68,7 @@ app.use("/api/infrastructure", require("./routes/infrastructure"));
 app.use("/api/auto-deploy", require("./routes/autoDeploy")); // on by default; 404 for every route when AUTO_DEPLOY_ENABLED=false
 app.use("/api/monitoring", require("./routes/monitoring"));
 app.use("/api/secrets", require("./routes/secrets"));
+app.use("/api/cluster", require("./routes/projectCluster")); // live EKS data for EKS projects, Minikube otherwise (owner only)
 
 const healthPayload = { ok: true, service: "CloudSentinel API" };
 
@@ -298,6 +299,8 @@ const boot = async () => {
     // Startup warnings: PUBLIC_APP_URL still localhost, SMTP not configured, invalid cost cap.
     const autoDeployConfig = require("./services/autoDeploy/config");
     for (const w of autoDeployConfig.startupWarnings(autoDeployConfig.config())) console.warn(`[auto-deploy] WARNING: ${w}`);
+    // Always: restore the kill switch if an automatic apply/destroy was interrupted (crash, kill), even when auto deploy is off.
+    require("./services/autoDeploy").instance().recoverAtStartup();
     if (autoDeployConfig.config().enabled) require("./services/autoDeploy").instance().start();
     const { logEvent, recentEvents } = require("./services/securityLog");
     // Keep the image-scan Trivy DB warm so the Deploy stage never downloads it mid-run (TRIVY_DB_WARM=off disables).

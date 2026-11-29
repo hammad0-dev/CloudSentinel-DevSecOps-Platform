@@ -37,6 +37,20 @@ function config(env = process.env) {
     kubeContext: env.PROMOTE_KUBE_CONTEXT || '',
     account: env.PROMOTE_AWS_ACCOUNT || '',
     liveUrlWaitSeconds: int(env.AUTO_DEPLOY_LIVE_URL_WAIT_SECONDS, 600, 0, 3600),
+    healthPath: /^\/[A-Za-z0-9._~\/-]{0,100}$/.test(env.PROMOTE_HEALTH_PATH || '') ? env.PROMOTE_HEALTH_PATH : '/',
+    // The automatic flow lifts the kill-switch file and enables apply only around its own apply/destroy
+    // (services/applyLease.js). false = the operator opens the gates by hand (INFRA_APPLY_ENABLED, KILL_SWITCH).
+    manageGates: !OFF.test(String(env.AUTO_DEPLOY_MANAGE_GATES ?? '').trim()),
+    // Option A: create the shared EKS environment when a confirmed project needs it and it is not running.
+    createShared: !OFF.test(String(env.AUTO_DEPLOY_CREATE_SHARED ?? '').trim()),
+    sharedHourlyCost: positive(env.SHARED_ENV_HOURLY_COST, 0.53, 50),
+    sharedIdleMinutes: int(env.AUTO_DEPLOY_SHARED_IDLE_MINUTES, 30, 5, 1440),
+    shared: {
+      tfDir: env.SHARED_ENV_TF_DIR || path.join(__dirname, '../../../terraform/environments/aws-demo'),
+      varFiles: String(env.SHARED_ENV_VAR_FILES || 'aws-demo.tfvars,local.tfvars').split(',').map(s => s.trim()).filter(f => /^[A-Za-z0-9._-]+\.tfvars$/.test(f)),
+      profile: /^[A-Za-z0-9_-]{1,64}$/.test(env.SHARED_ENV_AWS_PROFILE || '') ? env.SHARED_ENV_AWS_PROFILE : 'cloudsentinel-admin',
+      alertEmailFile: env.SHARED_ENV_ALERT_EMAIL_FILE || path.join(os.homedir(), '.config', 'cloudsentinel', 'alert-email'),
+    },
     mail: {
       smtp, smtpReady,
       from: env.EMAIL_FROM || env.SMTP_FROM || smtp.user || 'CloudSentinel <no-reply@localhost>',

@@ -113,6 +113,112 @@ Deployment statuses (`auto_deployments.status`): `DEPLOYING`, `ACTIVE`, `DESTROY
 **Stopping automatic deployments** for a project: set its Promote approval to `manual` or its target to `none`
 (`PUT /api/infrastructure/:id/promote-settings`). For everyone: `AUTO_DEPLOY_ENABLED=false`, or the kill switch.
 
+## Shared environment (Option A)
+
+When a confirmed project passes every gate and the shared EKS environment (`terraform/environments/aws-demo` plus the
+platform and monitoring charts) is not running, CloudSentinel creates it first and then deploys the project
+(`services/autoDeploy/sharedEnv.js`).
+
+| Step | What happens |
+|---|---|
+| plan | `terraform init`, `validate`, the Trivy IaC policy check (`--severity HIGH,CRITICAL --exit-code 1`), `plan -out shared.tfplan`, `show -json` |
+| plan policy | create only; only allowed resource types (VPC, subnets, NAT, EKS, node groups, IAM, KMS, logs, alarms, SNS, ...); names start with `cloudsentinel`; at most 150 changes |
+| cost cap | the shared environment's hourly cost (`SHARED_ENV_HOURLY_COST`, default 0.53) must be within `INFRA_MAX_HOURLY_COST`; while it runs because of auto deploy it is added to every project estimate |
+| apply | exactly the checked plan file (SHA-256 compared), inside the kill-switch lease |
+| platform | kubeconfig context `PROMOTE_KUBE_CONTEXT` (the default context is switched back to minikube), `k8s/eks/platform-install.sh`, `k8s/eks/monitoring-install.sh` |
+| wait | until the cluster API answers |
+
+- **Lock.** Creation is serialized: two deployments that need it at once create it once, and the second reuses it.
+  The lock works within one backend process, which is how CloudSentinel runs.
+- **Reuse.** A running environment is reused. One that CloudSentinel did not create (`EXTERNAL`, for example from the
+  runbook) is never destroyed by it.
+- **Resumable.** The state is kept in `<engine root>/shared-env/state.json`. A failed step is recorded with its phase,
+  and the next deployment continues from there. A failed apply plans again: Terraform plans only what is still
+  missing, and the plan must still be create-only. A backend restart during the creation marks it failed at its
+  phase, and the interrupted deployment (`shared_env = creating`) is resumed by the next sweep.
+- **Status.** The project status API returns `sharedEnvironment.status` (creating / running / not running /
+  destroying / failed) and `deployment.sharedEnv`. The Cloud page shows "Shared environment: creating ...". The
+  emails say it too: the pipeline status email, a "shared environment: creating" email, and the started email
+  (shared environment created or running, plus its cost).
+- **TTL.** An environment created here is destroyed by the sweep once no project deployment has been open for
+  `AUTO_DEPLOY_SHARED_IDLE_MINUTES` (default 30), and at the latest at its expiry (the latest deployment expiry plus
+  the idle time). The destroy plan must be delete-only and runs inside the lease. Project load balancers are already
+  gone by then, because project destroys remove the Services first.
+- **Failures** of creation or destroy are emailed to the administrator ("shared EKS environment: action needed"). The
+  deployment is refused with the reason, and nothing of the project is applied.
+- **Settings.**
+  - `AUTO_DEPLOY_CREATE_SHARED`: default on; `false` keeps the old behaviour, Promote SKIPPED "shared EKS
+    environment not running".
+  - `SHARED_ENV_TF_DIR`: default the repository's `terraform/environments/aws-demo`.
+  - `SHARED_ENV_VAR_FILES`: default `aws-demo.tfvars,local.tfvars`.
+  - `SHARED_ENV_AWS_PROFILE`: default `cloudsentinel-admin`.
+  - `SHARED_ENV_ALERT_EMAIL_FILE`: read into `TF_VAR_alert_email`, never logged.
+
+## Kill switch and INFRA_APPLY_ENABLED
+
+The resting state is "kill-switch file present". At startup, with auto deploy on, the backend creates
+`<engine root>/KILL_SWITCH` if it is missing. The automatic flow opens the gate **only around its own apply or
+destroy** (`services/applyLease.js`), for project and shared-environment applies and destroys:
+
+1. It writes the journal `KILL_SWITCH.lease`. While the journal exists, every apply or destroy outside this lease is
+   refused, so a manual request that runs at the same time gets no open gate.
+2. It removes `KILL_SWITCH`.
+3. It runs the apply or destroy in an AsyncLocalStorage scope, inside which `INFRA_APPLY_ENABLED` counts as true.
+   **It is never written to `process.env`**, so nothing outside the scope is enabled, and nothing is enabled after a
+   crash.
+4. `finally` (success, error or throw): it writes `KILL_SWITCH` again, then deletes the journal.
+
+After a crash or kill between 1 and 4, the journal keeps everything refused. At startup, `recoverAtStartup()` (from
+`server.js`, even when auto deploy is off) restores `KILL_SWITCH` and removes the journal.
+
+These are never lifted:
+- `INFRA_KILL_SWITCH=on`, the operator hard stop. The Cloud page then shows "disabled by the operator".
+- `AUTO_DEPLOY_MANAGE_GATES=false`. The operator then opens the gates by hand, as before.
+
+Leases are serialized. Manual applies through the Workload panel still need `INFRA_APPLY_ENABLED=true`, and the file
+removed by hand, as in the runbook.
+
+## Live URL and health
+
+After Promote succeeds, the backend waits for the LoadBalancer Service's hostname (up to
+`AUTO_DEPLOY_LIVE_URL_WAIT_SECONDS`), stores it, and checks `GET <url><PROMOTE_HEALTH_PATH>`: 5 s timeout, 2xx/3xx
+counts as healthy. It never prints an empty value:
+
+| `deployment.liveUrlStatus` | `deployment.liveUrl` | `deployment.health` |
+|---|---|---|
+| `pending` (ACTIVE, no address yet) | `null` | `{status: "pending", detail: "waiting for the load balancer address"}` |
+| `ready` | `http://host[:port]` | `{status: "healthy" \| "unhealthy", detail: "HTTP 200", checkedAt}` |
+
+The "deployment ready" email has the URL and the health line ("healthy" or "not healthy yet"). A deployment that is
+still pending is watched again by every sweep. Migration 029 adds `auto_deployments.shared_env`, `health_status`,
+`health_checked_at` and `health_detail`.
+
+## Cluster data for the Kubernetes, Secrets and Monitoring pages
+
+| Route (owner only; another user's project answers 404) | EKS project | Other projects |
+|---|---|---|
+| `GET /api/cluster/projects/:id/kubernetes` | deployments, pods, services, status of `cloudsentinel-p-<id>`; Kyverno `ValidatingPolicy` list, PolicyReport results and compliance score | Minikube inventory and policies (existing readers) |
+| `GET /api/cluster/projects/:id/secrets` | Secret **metadata** (name, type, keys count, age, last change, source), ExternalSecret sync (refresh interval, last sync, Ready), rotation and expiry status from `secret_policies`. Values are never read: the metadata-only go-template of `secretsInventory.js` | Minikube secrets inventory |
+| `GET /api/cluster/projects/:id/monitoring` | app events (namespace), cluster events (nodes), metrics-server node and pod usage, Prometheus alerts for the namespace, cluster alerts (names only), CloudSentinel alerts of the project, Loki selector | Minikube events and usage, CloudSentinel alerts |
+
+A project counts as "on EKS" when `promote_target=eks`, `PROMOTE_KUBE_CONTEXT` is set, and it has an ACTIVE automatic
+deployment or a successful Promote. Every EKS read:
+- is `kubectl get` only, with the explicit `--context`;
+- stays inside the project namespace, after checking its labels `owner=project-<id>` and `managed-by=cloudsentinel`;
+- uses `get --raw` only for the metrics API and the Prometheus alerts API (`EKS_PROMETHEUS_SERVICE`, default
+  `kps-kube-prometheus-stack-prometheus`).
+
+## Logs (stdout for Loki)
+
+Grafana Alloy tails every pod's stdout and stderr in `cloudsentinel-p-*` namespaces. To make sure there is a stream:
+- generated Node.js images preload `/opt/cloudsentinel/stdout-log.cjs` (`NODE_OPTIONS=--require=...`). It writes one
+  JSON line at start and one per HTTP request: method, path **without the query string**, status and duration.
+  `npm start` is also a Node process, so the start line appears twice;
+- generated Python images run with `PYTHONUNBUFFERED=1`;
+- every Minikube and EKS Deployment sets `PYTHONUNBUFFERED=1` and
+  `GUNICORN_CMD_ARGS="--access-logfile - --error-logfile -"`, so a repository's own Python image also logs at once.
+  A repository's own Node.js image is not changed; its logs reach Loki if the app writes to stdout or stderr.
+
 ## Emails
 
 Every email goes to the **project owner's account email** (`users.email`); the administrator only gets the failure
@@ -222,7 +328,7 @@ every automatic deployment.
    pg_dump -Fc -d cloudsentinel -f cloudsentinel-before-028.dump
    cd backend && npm run migrate:auto-deploy -- --backed-up
    ```
-   This applies 027 (tables) and 028. Without `--backed-up` it prints the reminder and does nothing. 028 is
+   This applies 027 (tables), 028 and 029 (`shared_env` and health columns). Without `--backed-up` it prints the reminder and does nothing. 028 is
    idempotent and:
    - saves every project's current `promote_target` / `promote_approval` in `projects_promote_before_028`, on the
      first run only;
@@ -244,9 +350,11 @@ every automatic deployment.
    - optional: `AUTO_DEPLOY_ENABLED` (default `true`), `INFRA_MAX_HOURLY_COST` (default 2.00),
      `INFRA_AUTO_DESTROY_HOURS` (default 8), `AUTO_DEPLOY_MAX_ACTIVE`, `AUTO_DEPLOY_MAX_PER_USER`,
      `AUTO_DEPLOY_SWEEP_SECONDS`, `AUTO_DEPLOY_LIVE_URL_WAIT_SECONDS`, `EMAIL_RATE_PER_HOUR`, `EMAIL_OUTBOX_DIR`,
-     `AUTO_DEPLOY_LINK_SECRET`.
-3. The operator settings stay as they are for a live session: `INFRA_APPLY_ENABLED`, the kill switch and
-   `PROMOTE_*` (runbook section 4). Without them nothing is ever applied: confirmations are refused with the reason.
+     `AUTO_DEPLOY_LINK_SECRET`, `AUTO_DEPLOY_CREATE_SHARED`, `AUTO_DEPLOY_MANAGE_GATES`, `AUTO_DEPLOY_SHARED_IDLE_MINUTES`,
+     `SHARED_ENV_*` (see "Shared environment"), `PROMOTE_HEALTH_PATH`, `EKS_PROMETHEUS_SERVICE`.
+3. `PROMOTE_*` (runbook section 4) must be set for a live session. With managed gates (the default), the automatic flow
+   opens the kill switch and `INFRA_APPLY_ENABLED` only for its own applies (see "Kill switch"). With
+   `AUTO_DEPLOY_MANAGE_GATES=false`, the operator opens them by hand as before.
 
 ## Tests
 
@@ -263,6 +371,11 @@ used.
 | `backend/test/auto-deploy-routes.test.js` | the real HTTP routes: an owner cannot destroy another user's project, admin destroy, the shared cluster cannot be destroyed, the destroy link, flag off; confirm link refusal codes (shared environment down with one waiting email and the link still usable, not eligible, used link, cost cap, not the owner) |
 | `backend/test/auto-deploy-lifecycle.test.js` | the full state machine with every email checked for secrets, flag off and on (default) through `runForPipeline` |
 | `backend/test/eks-workload.test.js` | a destroy re-plan replaces the read-only previous plan, and an old approval never applies |
+| `backend/test/apply-lease.test.js` | the kill switch is lifted only inside the lease; concurrent requests stay refused; restored on error and after a crash (startup); `INFRA_APPLY_ENABLED` never written; hard stop never lifted; leases serialized |
+| `backend/test/shared-env.test.js` | plan policy, create (plan, apply inside the lease, platform, wait), reuse, EXTERNAL never destroyed, lock, cost cap, policy refusal, resume after failed platform or apply, restart, idle destroy, refused destroy plan |
+| `backend/test/auto-deploy-shared.test.js` | Option A end to end ("creating" in the API and emails), the kill switch around the project and shared applies and destroys, apply failure, hard stop, crash recovery, cost cap with the shared cost, partial failure and resume, restart, live URL pending, then healthy or unhealthy, idle destroy |
+| `backend/test/cluster-data.test.js` | EKS vs Minikube choice; the three pages' data; namespace ownership; Secret metadata only; alerts of other namespaces excluded; read-only reader; every new route: 401 without a session, 404 for another user's project |
+| `backend/test/stdout-logging.test.js` | the Node.js request logger (exact content, JSON lines, no query string), manifests' env, and the real image logging to stdout when Docker and `node:22-alpine` are available |
 | `frontend/src/utils/autoDeploy.test.js` | the countdown, both time zones, link parsing, live URL validation, refusal text for every code and message, `?project=` parsing |
 | `frontend/tests/auto-deploy-link-render.test.cjs` | the link dialog: before use, each refusal in red with Close only, "Deployment started", project 29 loaded behind it (`cd frontend && node --test tests/*.cjs`) |
 
@@ -272,7 +385,8 @@ used.
   sweep:
   - `DEPLOYING` with the engine `APPLIED` becomes `ACTIVE`;
   - `NEEDS_OPERATOR_REVIEW` gets the recovery destroy;
-  - if nothing was applied, it becomes `REFUSED`.
+  - if nothing was applied, it becomes `REFUSED`;
+  - if it was waiting for the shared environment (`shared_env = creating`), the deployment is resumed.
 - **Live URL scheme.** The network load balancer forwards TCP; there is no TLS certificate, so the URL is `http://`.
   A new load balancer's DNS name can take a few minutes to resolve.
 - **Signing in from a link.** The frontend sends unauthenticated users to `/login` and does not bring them back to the
@@ -280,3 +394,7 @@ used.
 - **Engine fix.** A re-planned destroy used to fail with "permission denied" on the read-only `destroy.tfplan`. The
   engine now removes the old file before re-planning. An approval of the old hash can never be used for the new plan,
   which is tested.
+- **Not verified live.** The shared-environment runner (`sharedRunner`) runs the real terraform, AWS CLI and
+  scripts. It is only exercised with a mocked runner, because no AWS call or apply is allowed in tests. The same goes
+  for the EKS cluster reads, the health probe against a real load balancer, and Alloy/Loki picking up the new log
+  lines.

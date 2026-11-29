@@ -6,6 +6,9 @@ const { PgStore } = require('./store');
 const { Mailer } = require('./mailer');
 const { Links } = require('./links');
 const { kubeDestroyAdapter } = require('./kube');
+const { SharedEnvironment, sharedRunner } = require('./sharedEnv');
+const { ApplyLease } = require('../applyLease');
+const path = require('node:path');
 
 let singleton = null;
 
@@ -25,9 +28,19 @@ function instance() {
   const { WorkloadInfrastructure } = require('../eksWorkloadEngine');
   const { repositoryFiles } = require('../infrastructurePlanning');
   const engine = new WorkloadInfrastructure({ source: p => repositoryFiles(p, { withCode: true }) });
+  const kube = kubeDestroyAdapter({ context: cfg.kubeContext });
+  // The kill switch lives in the engine root; the shared-environment state file next to it.
+  const lease = new ApplyLease({ root: engine.root });
+  const { TOOLS } = require('../eksWorkloadEngine');
+  const { redact } = require('../terraformPlanRunner');
+  const shared = new SharedEnvironment({
+    file: path.join(engine.root, 'shared-env', 'state.json'), kube, lease,
+    cfg: { sharedHourlyCost: cfg.sharedHourlyCost, sharedIdleMinutes: cfg.sharedIdleMinutes, maxHourlyCost: cfg.maxHourlyCost },
+    runner: sharedRunner({ ...cfg.shared, kubeContext: cfg.kubeContext, repoRoot: path.join(__dirname, '../../..'), run: require('../promoteStage').exec, tools: TOOLS, redact }),
+  });
   singleton = new AutoDeploy({
-    config: cfg, store, engine,
-    mailer: new Mailer({ config: cfg, store }), links: new Links({ store }), kube: kubeDestroyAdapter({ context: cfg.kubeContext }),
+    config: cfg, store, engine, lease, shared,
+    mailer: new Mailer({ config: cfg, store }), links: new Links({ store }), kube,
     images: { localId: ref => dockerImageId(ref) },
     // Same entry point as the pipeline's Promote stage, for the run whose image is promoted.
     promote: ({ project, run, localImageId }) => require('../promoteStage').runForPipeline({

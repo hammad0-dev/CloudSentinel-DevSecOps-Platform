@@ -76,7 +76,7 @@ function fakeKube({ failServices = false, reachable = true, liveUrl = LIVE_URL, 
 
 const sentTo = (transport, address) => transport.sent.filter(m => m.to === address);
 
-function setup({ env = {}, engine = fakeEngine(), kube = fakeKube(), executions, imagePresent = true, projects } = {}) {
+function setup({ env = {}, engine = fakeEngine(), kube = fakeKube(), executions, imagePresent = true, projects, deps = {} } = {}) {
   let t = Date.parse('2026-11-29T00:00:00Z');
   const clock = { now: () => t, advance: ms => { t += ms; } };
   const cfg = config({ AUTO_DEPLOY_ENABLED: 'true', INFRA_MAX_HOURLY_COST: '0.5', INFRA_AUTO_DESTROY_HOURS: '4', PROMOTE_AWS_ACCOUNT: '123456789012', ADMIN_EMAIL: 'admin@example.org', PROMOTE_KUBE_CONTEXT: 'eks-test', ...env });
@@ -98,6 +98,7 @@ function setup({ env = {}, engine = fakeEngine(), kube = fakeKube(), executions,
       images: { localId: async ref => (imagePresent && ref ? IMAGE : null) },
       promote: async ({ project, run, localImageId }) => { promotes.push({ projectId: project.id, executionId: run.id, localImageId }); return { status: 'PROMOTED' }; },
       background: fn => { const p = fn(); s.jobs.push(p); s.lastJob = p; },
+      ...(typeof deps === 'function' ? deps({ cfg, store, kube, clock }) : deps),
     });
     s.jobs = [];
     return s;

@@ -1,5 +1,6 @@
 "use strict";
-// Applies migrations 027 (auto-deploy tables) and 028 (auto deploy on by default for every project). Both are
+// Applies migrations 027 (auto-deploy tables), 028 (auto deploy on by default for every project) and 029 (shared
+// environment and health columns). All are
 // idempotent. 028 changes the Promote settings of EVERY existing project, so it runs only with --backed-up.
 // Usage: cd backend && npm run migrate:auto-deploy -- --backed-up
 const path = require("path");
@@ -13,7 +14,7 @@ const REMINDER = [
   "Then run: npm run migrate:auto-deploy -- --backed-up",
 ].join("\n");
 
-const FILES = ["027_auto_deploy.sql", "028_auto_deploy_default.sql"];
+const FILES = ["027_auto_deploy.sql", "028_auto_deploy_default.sql", "029_auto_deploy_shared_env.sql"];
 
 async function migrate(client, files = FILES) {
   for (const f of files) await client.query(fs.readFileSync(path.join(__dirname, "../migrations", f), "utf8"));
@@ -33,7 +34,7 @@ if (require.main === module) {
         await client.query("BEGIN");
         await migrate(client);
         await client.query("COMMIT");
-        console.log("\nAuto-deploy migrations 027 and 028 applied.");
+        console.log("\nAuto-deploy migrations 027, 028 and 029 applied.");
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;

@@ -35,11 +35,15 @@ const fail = (message, status = 409) => Object.assign(new Error(message), { safe
 const sha256 = b => crypto.createHash('sha256').update(b).digest('hex');
 const now = () => new Date().toISOString();
 
+// Inside an automatic-flow lease (services/applyLease.js) INFRA_APPLY_ENABLED counts as true for that call chain only;
+// while a lease journal exists, everything outside the lease is refused.
 function applyGate(root) {
+  const lease = require('./applyLease').current();
   const reasons = [];
-  if (process.env.INFRA_APPLY_ENABLED !== 'true') reasons.push('INFRA_APPLY_ENABLED is not true');
+  if (process.env.INFRA_APPLY_ENABLED !== 'true' && !lease?.applyEnabled) reasons.push('INFRA_APPLY_ENABLED is not true');
   if (process.env.INFRA_KILL_SWITCH === 'on') reasons.push('Kill switch INFRA_KILL_SWITCH=on');
   try { require('node:fs').accessSync(path.join(root, 'KILL_SWITCH')); reasons.push('Kill switch file present'); } catch { /* absent */ }
+  if (!lease) { try { require('node:fs').accessSync(path.join(root, 'KILL_SWITCH.lease')); reasons.push('Kill switch lifted only for an automatic deployment in progress'); } catch { /* absent */ } }
   return { enabled: reasons.length === 0, reasons };
 }
 
