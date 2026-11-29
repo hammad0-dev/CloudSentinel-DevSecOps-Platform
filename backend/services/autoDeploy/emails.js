@@ -45,9 +45,10 @@ const templates = {
     'Nothing is created until you confirm. The link works once, only while you are signed in, and expires in 24 hours.',
   ], [{ label: 'Review and confirm', url: link }]),
   // (b)
-  deploymentStarted: ({ project: p, expiresAt, destroyLink, cloudUrl, estimate, automatic = false }) => build(`deployment of ${project(p)} started`, [
+  deploymentStarted: ({ project: p, expiresAt, destroyLink, cloudUrl, estimate, automatic = false, sharedEnv = null, sharedHourly = null }) => build(`deployment of ${project(p)} started`, [
     `${automatic ? `A pipeline run of ${project(p)} passed every gate and its architecture was confirmed before, so it is being deployed automatically.` : `The architecture of ${project(p)} is confirmed.`} CloudSentinel is now applying the project infrastructure (container registry, IAM role, log group, secret) and will roll out the app once the image of a passing run is available. You get another email with the live URL when it is ready.`,
-    `Estimated cost: ${usd(estimate)}. The deployment is destroyed automatically at ${when(expiresAt)}; you get a warning 30 minutes before.`,
+    ...(sharedEnv ? [`Shared environment: ${sharedEnv === 'created' ? 'created for this deployment (it is destroyed automatically once no deployment uses it)' : sharedEnv === 'creating' ? 'creating' : 'running (reused)'}.`] : []),
+    `Estimated cost: ${usd(estimate)}${sharedHourly ? ` for the project, plus about ${usd(sharedHourly)} for the shared environment` : ''}. The deployment is destroyed automatically at ${when(expiresAt)}; you get a warning 30 minutes before.`,
     'You can destroy your deployment at any time: use the link below, or the "Destroy my deployment" button in the Auto deploy panel on the Cloud page.',
   ], [{ label: 'Destroy my deployment', url: destroyLink }, { label: 'Cloud page', url: cloudUrl }]),
   // (c)
@@ -63,8 +64,9 @@ const templates = {
     ...(liveUrl ? [`Live URL: ${liveUrl}`] : []),
   ], [{ label: 'Execution report', url: reportLink }]),
   // the app is rolled out and reachable through its load balancer
-  deploymentReady: ({ project: p, liveUrl, expiresAt, destroyLink, cloudUrl }) => build(`${project(p)} is live`, [
+  deploymentReady: ({ project: p, liveUrl, health = null, expiresAt, destroyLink, cloudUrl }) => build(`${project(p)} is live`, [
     `The deployment of ${project(p)} is ready. Its public URL (load balancer) is:\n${liveUrl}`,
+    ...(health ? [`Health check (GET ${health.path || '/'}): ${health.ok ? 'healthy' : 'not healthy yet'}${health.detail ? ` (${health.detail})` : ''}.${health.ok ? '' : ' A new load balancer can need a few more minutes; the Cloud page shows the current state.'}`] : []),
     'A new load balancer can take a few minutes until its name resolves everywhere. The URL uses plain HTTP (no TLS certificate is configured).',
     `It is destroyed automatically at ${when(expiresAt)}; you get a warning 30 minutes before. You can destroy it at any time with the link below or the "Destroy my deployment" button on the Cloud page.`,
   ], [{ label: 'Open the app', url: liveUrl }, { label: 'Destroy my deployment', url: destroyLink }, { label: 'Cloud page', url: cloudUrl }]),
@@ -81,6 +83,14 @@ const templates = {
     `You confirmed the ${architecture} architecture of ${project(p)}, but the shared EKS environment is not running, so nothing was deployed and nothing was applied.`,
     'The deployment is waiting until the environment is up: your confirmation is kept, so the next push that passes every gate deploys automatically once the environment is running. You can also press "Confirm and deploy" on the Cloud page then.',
   ], [{ label: 'Open the Cloud page', url: cloudUrl }]),
+  sharedCreating: ({ project: p, hourly }) => build(`shared environment: creating for ${project(p)}`, [
+    `The shared EKS environment is not running, so CloudSentinel is creating it now for the deployment of ${project(p)} (plan, policy checks, apply, platform). This takes about 20 to 30 minutes; then the project is deployed and you get an email with the live URL.`,
+    `The shared environment costs about ${usd(hourly)} while it runs. It is destroyed automatically once no deployment uses it.`,
+  ]),
+  sharedFailed: ({ reason, at }) => build('shared EKS environment: action needed', [
+    `An automatic action on the shared EKS environment failed at ${when(at)}: ${reason}.`,
+    'The kill switch was restored. The next automatic deployment continues from the failed step; a failed destroy is retried by the timer. Check for leftover resources (docs/eks-live-test-runbook.md, section 8) if it keeps failing.',
+  ]),
   // (d)
   destroyed: ({ project: p, reason, at, standing = false }) => build(`deployment of ${project(p)} destroyed`, [
     `The deployment of ${project(p)} was destroyed at ${when(at)}.`,

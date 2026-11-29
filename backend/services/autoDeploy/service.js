@@ -2,8 +2,10 @@
 // Auto-deploy (docs/auto-deploy.md): the project owner confirms the architecture once; CloudSentinel then plans,
 // checks, approves the exact plan hash on the owner's behalf, applies, and promotes the latest passing image.
 // Built on promote_approval=auto_after_gates (no parallel mode) and on the existing engine
-// (services/eksWorkloadEngine.js): every engine gate still applies (INFRA_APPLY_ENABLED, kill switch, protected
-// projects, allowlist, single-use hash approval, account/region), and the shared cluster is never created here.
+// (services/eksWorkloadEngine.js): every engine gate still applies (protected projects, allowlist, single-use hash
+// approval, account/region). With AUTO_DEPLOY_MANAGE_GATES (default on) the kill-switch file is lifted and apply is
+// enabled only around this flow's own apply/destroy (services/applyLease.js). With AUTO_DEPLOY_CREATE_SHARED (default
+// on) a missing shared EKS environment is created first (sharedEnv.js: plan, policy checks, cost cap, apply, platform).
 //
 //   pipeline run passes every gate -> email (c) pipeline status, and
 //     - architecture never confirmed for this project -> email (a) "confirm your architecture"
@@ -50,14 +52,33 @@ function gateResult(execution, env = process.env) {
   return { passed: true, executionId: execution.id };
 }
 
+// GET with a 5 s timeout; 2xx/3xx = healthy. Used only for the project's own load-balancer URL.
+function defaultProbe(url) {
+  return new Promise(resolve => {
+    const req = require('node:http').get(url, { timeout: 5000 }, res => { res.resume(); resolve({ ok: res.statusCode >= 200 && res.statusCode < 400, detail: `HTTP ${res.statusCode}` }); });
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, detail: 'timeout after 5 s' }); });
+    req.on('error', e => resolve({ ok: false, detail: /ENOTFOUND|EAI_AGAIN/.test(e.code || '') ? 'the name does not resolve yet' : 'no response' }));
+  });
+}
+
 class AutoDeploy {
   // deps: { config, store, engine, mailer, links, kube, promote({project, run, localImageId}), images: {localId(ref)},
-  //         now, log, background(fn) }
+  //         now, log, background(fn), shared (SharedEnvironment, optional), lease (ApplyLease, optional),
+  //         probe(url) -> { ok, detail } (health check of the live URL, optional) }
   constructor(deps) {
     Object.assign(this, { now: () => Date.now(), sleep: ms => new Promise(r => setTimeout(r, ms)), log: console, background: fn => { fn().catch(e => this.log.error?.(`[auto-deploy] ${e.safe ? e.message : 'unexpected error'}`)); } }, deps);
     this.cfg = deps.config;
     this.inFlight = new Map(); // projectId -> { kind: 'deploy' | 'destroy', promise }: one operation per project
+    this.watching = new Set(); // deployment ids whose live URL is being waited for
   }
+  // The operator gate as the automatic flow sees it. Managed gates: only the hard stop (INFRA_KILL_SWITCH=on) counts,
+  // because the flow opens the kill-switch file and INFRA_APPLY_ENABLED itself, for its own apply/destroy only.
+  operatorGate() {
+    if (this.cfg.manageGates && this.lease) { const stop = this.lease.hardStop(); return { enabled: !stop, reasons: stop ? [stop] : [], managed: true }; }
+    return this.engine.gate();
+  }
+  withGate(label, fn) { return this.cfg.manageGates && this.lease ? this.lease.with(label, fn) : fn(); }
+  sharedAuto() { return Boolean(this.shared && this.cfg.createShared); }
   enabled() { return this.cfg.enabled === true; }
   assertEnabled() { if (!this.enabled()) throw fail('Auto deploy is disabled', 404); }
   link(path) { return `${this.cfg.publicAppUrl}${path}`; }
@@ -78,13 +99,20 @@ class AutoDeploy {
     this.assertEnabled();
     const [execution, deployment, standing] = await Promise.all([this.store.latestExecution(project.id), this.store.currentDeployment(project.id), this.store.confirmation(project.id).catch(() => null)]);
     const gate = gateResult(execution);
-    const operator = this.engine.gate();
+    const operator = this.operatorGate();
+    const sharedEnvironment = this.shared ? await this.shared.status().catch(() => null) : null;
+    const active = deployment?.status === 'ACTIVE';
     return {
       enabled: true, autoMode: this.autoMode(project),
       latestRun: execution ? { id: execution.id, status: execution.status, gatesPassed: gate.passed, reason: gate.passed ? null : gate.reason } : null,
       operatorReady: operator.enabled, costCapSet: this.cfg.maxHourlyCost !== null, maxHourlyCost: this.cfg.maxHourlyCost, ttlHours: this.cfg.ttlHours,
       confirmation: standing && { architecture: standing.architecture, confirmedAt: standing.confirmed_at },
-      deployment: deployment && { id: deployment.id, status: deployment.status, architecture: deployment.architecture, estimatedHourlyCost: deployment.estimated_hourly_cost === null ? null : Number(deployment.estimated_hourly_cost), confirmedAt: deployment.confirmed_at, appliedAt: deployment.applied_at, expiresAt: deployment.expires_at, destroyedAt: deployment.destroyed_at, error: deployment.last_error, liveUrl: deployment.live_url || null },
+      deployment: deployment && { id: deployment.id, status: deployment.status, architecture: deployment.architecture, estimatedHourlyCost: deployment.estimated_hourly_cost === null ? null : Number(deployment.estimated_hourly_cost), confirmedAt: deployment.confirmed_at, appliedAt: deployment.applied_at, expiresAt: deployment.expires_at, destroyedAt: deployment.destroyed_at, error: deployment.last_error,
+        // Never an empty value: an ACTIVE deployment without an address says "pending".
+        liveUrl: this.safeLiveUrl(deployment.live_url), liveUrlStatus: this.safeLiveUrl(deployment.live_url) ? 'ready' : active ? 'pending' : null,
+        health: active || deployment.health_status ? { status: deployment.health_status || 'pending', checkedAt: deployment.health_checked_at || null, detail: deployment.health_detail || (deployment.live_url ? null : 'waiting for the load balancer address') } : null,
+        sharedEnv: deployment.shared_env || null },
+      sharedEnvironment,
     };
   }
 
@@ -108,7 +136,7 @@ class AutoDeploy {
         next = await this.afterPassingRun(project, execution).catch(e => ({ notified: 'status', skipped: e.safe ? e.message : 'unexpected error' }));
       }
     }
-    const deploymentLine = next.started ? 'automatic deployment started (architecture confirmed earlier); you get an email with the live URL when it is ready'
+    const deploymentLine = next.started ? `automatic deployment started (architecture confirmed earlier)${next.sharedCreating ? '; shared environment: creating (about 20 to 30 minutes), then the app is deployed' : ''}; you get an email with the live URL when it is ready`
       : next.notified === 'confirm' ? 'waiting for you to confirm the architecture (see the separate email)'
       : next.skipped ? `not deployed: ${next.skipped}`
       : promote ? `${promote.status}${promote.reason ? ` (${promote.reason})` : ''}` : (open ? open.status : null);
@@ -155,12 +183,13 @@ class AutoDeploy {
     if (!standing) return this.requestConfirmation(project, execution);
     const blocked = await this.blocker(project);
     if (blocked) return { notified: 'status', skipped: blocked };
-    if (!(await this.kube.reachable().catch(() => false))) return { notified: 'status', skipped: SHARED_DOWN };
+    const reachable = await this.kube.reachable().catch(() => false);
+    if (!reachable && !this.sharedAuto()) return { notified: 'status', skipped: SHARED_DOWN };
     const data = await this.engine.analyze(project, principalFor(project.user_id));
     if (data.classification?.result !== 'CONTAINER') return { notified: 'status', skipped: 'the repository needs a manual architecture review' };
     if (architectureKey(data.classification) !== standing.architecture_key) return this.requestConfirmation(project, execution, { data, changedFrom: standing.architecture });
     const r = await this.startDeployment(project, { data, architecture: standing.architecture, executionId: execution.id, via: 'standing-confirmation', userId: project.user_id, automatic: true });
-    return { notified: 'status', started: true, deploymentId: r.deploymentId };
+    return { notified: 'status', started: true, deploymentId: r.deploymentId, sharedCreating: !reachable };
   }
 
   // Sends (a) once per analysed commit + architecture. Analyze reads the repository only (no cloud call); it is not
@@ -185,7 +214,7 @@ class AutoDeploy {
   // Why no deployment can start for this project right now (null = nothing blocks it). Shared by confirm() and the
   // automatic start, so both apply exactly the same checks.
   async blocker(project) {
-    const operator = this.engine.gate();
+    const operator = this.operatorGate();
     if (!operator.enabled) return `Automatic deployment is disabled by the operator (${operator.reasons.join('; ')})`;
     const cap = withinCap({ perHour: 0, unknown: [] }, this.cfg.maxHourlyCost);
     if (!cap.ok) return cap.reason;
@@ -211,7 +240,7 @@ class AutoDeploy {
     const data = await this.engine.analyze(project, principalFor(project.user_id));
     if (data.classification?.result !== 'CONTAINER') throw fail('This repository needs a manual architecture review; auto deploy supports container projects only');
     const architecture = chosen || data.classification.architecture;
-    if (!(await this.kube.reachable().catch(() => false))) return this.waitForSharedEnvironment(project, { data, architecture });
+    if (!this.sharedAuto() && !(await this.kube.reachable().catch(() => false))) return this.waitForSharedEnvironment(project, { data, architecture });
     return this.startDeployment(project, { data, architecture, executionId: gate.executionId, via: token ? 'email-link' : 'cloud-page', userId, token });
   }
 
@@ -250,14 +279,39 @@ class AutoDeploy {
     return { status: 'DEPLOYING', deploymentId: created.deployment.id };
   }
 
-  // plan -> cost cap -> system approval -> apply -> promote
+  // Shared environment first (created or resumed when missing; reused when running).
+  async ensureShared(project, deployment) {
+    const r = await this.shared.ensure({
+      until: deployment.expires_at,
+      onCreating: async () => {
+        await this.store.updateDeployment(deployment.id, { shared_env: 'creating' });
+        await this.audit(project.id, { action: 'auto-shared-env', result: 'CREATING' });
+        await this.notifyOwner(project, 'shared-creating', `shared-creating:${deployment.id}`, templates.sharedCreating({ project, hourly: this.cfg.sharedHourlyCost }));
+      },
+    });
+    await this.store.updateDeployment(deployment.id, { shared_env: r.reused ? 'running' : 'created' });
+    await this.audit(project.id, { action: 'auto-shared-env', result: r.reused ? 'REUSED' : 'CREATED' });
+    return r;
+  }
+
+  // (shared environment) -> plan -> cost cap -> system approval -> apply -> promote
   async deploy(project, deployment, executionId, { automatic = false } = {}) {
     const principal = principalFor(project.user_id), id = deployment.id;
+    if (this.sharedAuto()) {
+      try { await this.ensureShared(project, deployment); }
+      catch (e) {
+        const reason = e.safe ? e.message : 'the shared EKS environment could not be created';
+        if (e.code === 'SHARED_ENV_FAILED') await this.notifyAdmins('shared-failed', `shared-failed:${id}`, templates.sharedFailed({ reason, at: new Date(this.now()) }));
+        return this.refuse(project, id, reason, automatic);
+      }
+    }
     let data;
     try { data = await this.engine.plan(project, principal); }
     catch (e) { return this.refuse(project, id, e.safe ? e.message : 'planning failed; nothing applied', automatic); }
     const est = estimate({ summary: data.plan.summary, classification: data.classification });
-    const cap = withinCap(est, this.cfg.maxHourlyCost);
+    // A shared environment that this flow created is counted in the cap (it runs for the automatic deployments).
+    const sharedCost = this.shared && (await this.shared.status().catch(() => null))?.createdByAutoDeploy ? this.cfg.sharedHourlyCost : 0;
+    const cap = withinCap({ ...est, perHour: est.perHour === null ? null : est.perHour + sharedCost }, this.cfg.maxHourlyCost);
     await this.store.updateDeployment(id, { plan_hash: data.plan.hash, estimated_hourly_cost: est.perHour });
     if (!cap.ok) return this.refuse(project, id, cap.reason, automatic);
     const reason = 'owner confirmed architecture + gates passed';
@@ -266,10 +320,10 @@ class AutoDeploy {
     catch (e) { return this.refuse(project, id, e.safe ? e.message : 'approval failed; nothing applied', automatic); }
     const { token } = await this.links.issue({ userId: project.user_id, projectId: project.id, action: 'destroy', binding: `plan:${data.plan.hash}` });
     const fresh = await this.store.deploymentById(id);
-    await this.notifyOwner(project, 'started', `started:${id}`, templates.deploymentStarted({ project, expiresAt: fresh.expires_at, destroyLink: this.cloudUrl(project.id, token), cloudUrl: this.cloudUrl(project.id), estimate: est.perHour, automatic }));
-    try { data = await this.engine.apply(project, principal); }
+    await this.notifyOwner(project, 'started', `started:${id}`, templates.deploymentStarted({ project, expiresAt: fresh.expires_at, destroyLink: this.cloudUrl(project.id, token), cloudUrl: this.cloudUrl(project.id), estimate: est.perHour, automatic, sharedEnv: fresh.shared_env, sharedHourly: sharedCost || null }));
+    try { data = await this.withGate('apply', () => this.engine.apply(project, principal)); }
     catch (e) { return this.applyFailed(project, id, e); }
-    await this.store.updateDeployment(id, { status: 'ACTIVE', applied_at: new Date(this.now()).toISOString(), last_error: null });
+    await this.store.updateDeployment(id, { status: 'ACTIVE', applied_at: new Date(this.now()).toISOString(), last_error: null, health_status: 'pending' });
     await this.audit(project.id, { action: 'auto-apply', result: 'APPLIED', planHash: data.applied?.planHash || null });
     const promoted = await this.promoteLatest(project, id);
     if (promoted && SUCCESS.has(promoted.status)) this.background(() => this.watchLiveUrl(project, id));
@@ -315,7 +369,7 @@ class AutoDeploy {
     const planned = await this.engine.destroyPlan(project, principal);
     await this.audit(project.id, { action: 'auto-approve-destroy', planHash: planned.destroyPlan.hash, reason: `destroy requested by ${by}`, resources: planned.destroyPlan.summary.length });
     await this.engine.approve(project, principal, { hash: planned.destroyPlan.hash, kind: 'destroy', approvedBy: `auto deploy destroy requested by ${by}` });
-    return this.engine.destroy(project, principal);
+    return this.withGate('destroy', () => this.engine.destroy(project, principal));
   }
 
   // The binding of destroy links: the hash of the plan that is applied now.
@@ -372,7 +426,19 @@ class AutoDeploy {
   }
 
   // ---- timers: re-armed from the database on every start, then checked every AUTO_DEPLOY_SWEEP_SECONDS -----------
+  // At startup, before anything else: put the kill switch back if a lease was interrupted (crash, kill), and mark an
+  // interrupted shared-environment creation as resumable. Runs even when auto deploy is disabled.
+  recoverAtStartup() {
+    const out = {};
+    try {
+      out.lease = this.lease?.recover() || null;
+      if (this.lease && this.enabled() && this.cfg.manageGates && this.lease.ensureResting()) this.log.error?.('[auto-deploy] kill-switch file created (resting state; lifted only during automatic applies and destroys)');
+    } catch (e) { this.log.error?.('[auto-deploy] could not restore the kill switch; applies stay refused while the lease journal exists'); }
+    try { this.shared?.recover(); } catch { /* the state file is unreadable: ensure() starts from plan */ }
+    return out;
+  }
   start() {
+    this.recoverAtStartup();
     if (!this.enabled() || this.timer) return;
     this.bootTime = this.now();
     const tick = () => this.sweep().catch(e => this.log.error?.(`[auto-deploy] sweep failed: ${e.safe ? e.message : 'unexpected error'}`));
@@ -396,12 +462,17 @@ class AutoDeploy {
         await this.store.updateDeployment(d.id, { warned_at: new Date(now).toISOString() });
       }
       if (d.status === 'DEPLOYING') { await this.resumeDeploying(project, d); continue; }
+      if (d.status === 'ACTIVE' && !d.live_url && !this.watching.has(d.id) && now < expires) this.background(() => this.watchLiveUrl(project, d.id));
       if ((d.status === 'ACTIVE' && now >= expires) || d.status === 'DESTROYING') {
         // Expired, or a destroy interrupted by a restart: destroy again (idempotent).
         await this.destroy(project, { by: d.status === 'DESTROYING' && d.destroy_reason && d.destroy_reason !== 'recovery' ? d.destroy_reason : 'ttl' }).catch(() => {});
       }
     }
     await this.checkIdle(now);
+    if (this.shared) {
+      const r = await this.shared.sweep({ open: (await this.store.openDeployments()).length }).catch(e => ({ destroyed: false, error: e.safe ? e.message : 'unexpected error' }));
+      if (r && r.destroyed === false) await this.notifyAdmins('shared-destroy-failed', `shared-destroy-failed:${Math.floor(now / 3600e3)}`, templates.sharedFailed({ reason: `destroy failed: ${r.error}`, at: new Date(now) }));
+    }
   }
 
   // A DEPLOYING row with no job in this process means the backend restarted during a deployment.
@@ -412,6 +483,12 @@ class AutoDeploy {
       await this.audit(project.id, { action: 'auto-resume', result: 'ACTIVE' });
     } else if (engineState === 'NEEDS_OPERATOR_REVIEW') {
       await this.applyFailed(project, d.id, fail('apply was interrupted (backend restart)'));
+    } else if (d.shared_env === 'creating' && this.sharedAuto() && !['APPLYING', 'DESTROYING'].includes(engineState)) {
+      // Interrupted while the shared environment was being created: nothing of the project was applied; resume.
+      await this.audit(project.id, { action: 'auto-resume', result: 'SHARED_ENV' });
+      const job = this.deploy(project, d, d.source_execution_id, { automatic: true }).finally(() => this.inFlight.delete(project.id));
+      this.inFlight.set(project.id, { kind: 'deploy', promise: job });
+      this.background(() => job);
     } else if (!['APPLYING', 'DESTROYING'].includes(engineState)) {
       await this.store.updateDeployment(d.id, { status: 'REFUSED', last_error: 'interrupted by a backend restart before anything was applied; confirm again' });
     }
@@ -438,7 +515,19 @@ class AutoDeploy {
 
   // After a successful Promote: wait (up to AUTO_DEPLOY_LIVE_URL_WAIT_SECONDS) until the project's LoadBalancer
   // Service has an address, store it on the deployment and send the "deployment ready" email once per deployment.
-  async watchLiveUrl(project, id) {
+  watchLiveUrl(project, id) {
+    if (this.watching.has(id)) return Promise.resolve(null);
+    this.watching.add(id);
+    return this.runWatch(project, id).finally(() => this.watching.delete(id));
+  }
+  // Health of the live URL (GET <url><PROMOTE_HEALTH_PATH>): { ok, detail }.
+  async checkHealth(url) {
+    const probe = this.probe || defaultProbe;
+    const target = `${url}${this.cfg.healthPath || '/'}`;
+    const r = await probe(target).catch(e => ({ ok: false, detail: e.safe ? e.message : 'no response' }));
+    return { ok: Boolean(r?.ok), detail: String(r?.detail || (r?.ok ? 'OK' : 'no response')).replace(/https?:\/\/\S+/g, '').slice(0, 200) };
+  }
+  async runWatch(project, id) {
     const ns = namespaceFor(project.id), deadline = this.now() + this.cfg.liveUrlWaitSeconds * 1000;
     let url = null, d = null;
     for (;;) {
@@ -448,12 +537,18 @@ class AutoDeploy {
       if (url || this.now() >= deadline) break;
       await this.sleep(15000);
     }
-    if (!url) { await this.audit(project.id, { action: 'auto-live-url', result: 'WAITING', reason: 'the load balancer has no address yet' }); return null; }
+    if (!url) {
+      await this.store.updateDeployment(id, { health_status: 'pending', health_detail: 'waiting for the load balancer address' });
+      await this.audit(project.id, { action: 'auto-live-url', result: 'WAITING', reason: 'the load balancer has no address yet' });
+      return null;
+    }
     if (d.live_url !== url) await this.store.updateDeployment(id, { live_url: url });
-    await this.audit(project.id, { action: 'auto-live-url', result: 'READY' });
+    const health = await this.checkHealth(url);
+    await this.store.updateDeployment(id, { health_status: health.ok ? 'healthy' : 'unhealthy', health_checked_at: new Date(this.now()).toISOString(), health_detail: health.detail });
+    await this.audit(project.id, { action: 'auto-live-url', result: 'READY', health: health.ok ? 'healthy' : 'unhealthy' });
     const { token } = await this.links.issue({ userId: project.user_id, projectId: project.id, action: 'destroy', binding: `plan:${d.plan_hash}` });
     await this.notifyOwner(project, 'ready', `ready:${id}`, {
-      ...templates.deploymentReady({ project, liveUrl: url, expiresAt: d.expires_at, destroyLink: this.cloudUrl(project.id, token), cloudUrl: this.cloudUrl(project.id) }),
+      ...templates.deploymentReady({ project, liveUrl: url, health: { ok: health.ok, detail: health.detail, path: this.cfg.healthPath || '/' }, expiresAt: d.expires_at, destroyLink: this.cloudUrl(project.id, token), cloudUrl: this.cloudUrl(project.id) }),
       keep: [url],
     });
     return url;

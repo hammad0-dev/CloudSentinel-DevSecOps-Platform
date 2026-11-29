@@ -259,7 +259,7 @@ test('migration 028: backs up, sets every project to eks + auto_after_gates and 
   assert.doesNotMatch(sql, /DROP |TRUNCATE|DELETE FROM/i);
   const applied = [];
   await migrateScript.migrate({ query: async q => applied.push(q) });
-  assert.equal(applied.length, 2); assert.match(applied[0], /^-- 027/); assert.match(applied[1], /^-- 028/);
+  assert.equal(applied.length, 3); assert.match(applied[0], /^-- 027/); assert.match(applied[1], /^-- 028/); assert.match(applied[2], /^-- 029/);
   // the script refuses to run without --backed-up and prints the backup reminder
   const r = spawnSync(process.execPath, [path.join(__dirname, '../scripts/migrate-auto-deploy.js')], { encoding: 'utf8', env: { PATH: process.env.PATH } });
   assert.equal(r.status, 2);

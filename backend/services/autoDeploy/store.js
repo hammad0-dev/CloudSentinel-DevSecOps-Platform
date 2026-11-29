@@ -3,7 +3,7 @@
 // interface for tests. No email address, secret or cloud identifier is stored here.
 
 const OPEN = ['DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROY_FAILED'];
-const COLUMNS = ['status', 'plan_hash', 'estimated_hourly_cost', 'applied_at', 'warned_at', 'destroyed_at', 'destroy_reason', 'last_error', 'expires_at', 'live_url'];
+const COLUMNS = ['status', 'plan_hash', 'estimated_hourly_cost', 'applied_at', 'warned_at', 'destroyed_at', 'destroy_reason', 'last_error', 'expires_at', 'live_url', 'shared_env', 'health_status', 'health_checked_at', 'health_detail'];
 const RUN = 'id,project_id,status,stages_completed,failure_reason,source_commit,promote_result';
 function limitRefusal(n, { maxActive, maxPerUser }) {
   if (n.project > 0) return 'This project already has a deployment; destroy it first';
@@ -33,7 +33,7 @@ class MemoryStore {
     const refusal = limitRefusal({ project: open.filter(d => d.project_id === projectId).length, all: open.length, user: open.filter(d => d.user_id === userId).length }, { maxActive, maxPerUser });
     if (refusal) return { ok: false, reason: refusal };
     const at = new Date(this.now()).toISOString();
-    const d = { id: this.deployments.length + 1, project_id: projectId, user_id: userId, status: 'DEPLOYING', architecture, source_execution_id: sourceExecutionId, plan_hash: null, live_url: null, estimated_hourly_cost: null, confirmed_at: at, applied_at: null, expires_at: expiresAt, warned_at: null, destroyed_at: null, destroy_reason: null, last_error: null, created_at: at, updated_at: at };
+    const d = { id: this.deployments.length + 1, project_id: projectId, user_id: userId, status: 'DEPLOYING', architecture, source_execution_id: sourceExecutionId, plan_hash: null, live_url: null, shared_env: null, health_status: null, health_checked_at: null, health_detail: null, estimated_hourly_cost: null, confirmed_at: at, applied_at: null, expires_at: expiresAt, warned_at: null, destroyed_at: null, destroy_reason: null, last_error: null, created_at: at, updated_at: at };
     this.deployments.push(d);
     return { ok: true, deployment: { ...d } };
   }
