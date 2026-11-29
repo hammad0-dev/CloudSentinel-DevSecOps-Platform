@@ -120,3 +120,52 @@ test('flag off: every route is 404 and nothing runs', async t => {
   }
   assert.equal(fixture.kube.calls.length, 0); assert.equal(fixture.engine.calls.length, 0);
 });
+
+// Signed-link confirmation dialog (Cloud page): every refusal carries a stable code the page maps to plain text.
+const { fakeKube } = require('./auto-deploy-fixture');
+async function confirmLink(opts = {}) {
+  fixture = setup(opts);
+  await fixture.service.onPipelineFinished({ projectId: 29, executionId: 126 });
+  const mail = fixture.transport.sent.find(m => /confirm/i.test(m.subject) && /link=/.test(m.text));
+  return decodeURIComponent(/link=([^\s&"]+)/.exec(mail.text)[1]);
+}
+const waiting = () => fixture.transport.sent.filter(m => m.to === 'owner@example.org' && /waiting for the shared environment/.test(m.subject));
+
+test('confirm link while the shared EKS environment is down: 409 SHARED_ENV_DOWN, owner emailed once, nothing applied, link still usable', async t => {
+  const token = await confirmLink({ kube: fakeKube({ reachable: false }) });
+  const call = await server(t);
+  fixture.engine.calls.length = 0;
+  for (let i = 0; i < 2; i++) {
+    const r = await call('POST', '/links/use', 3, { token });
+    assert.equal(r.status, 409); assert.equal(r.body.code, 'SHARED_ENV_DOWN'); assert.equal(r.body.error, 'shared EKS environment not running');
+  }
+  assert.equal(waiting().length, 1, 'the waiting email is sent once');
+  assert.match(waiting()[0].text, /waiting until the environment is up/);
+  assert.ok(!fixture.engine.calls.some(x => ['confirm', 'plan', 'apply'].includes(x.name)), 'nothing confirmed in the engine, planned or applied');
+  assert.equal(await fixture.store.currentDeployment(29), null);
+  assert.ok(await fixture.store.confirmation(29), 'the confirmation is kept so a later passing push deploys');
+  fixture.service.kube = fakeKube();
+  const ok = await call('POST', '/links/use', 3, { token });
+  assert.equal(ok.status, 200); assert.equal(ok.body.status, 'DEPLOYING');
+  await settle(fixture.service);
+});
+
+test('confirm link refusals carry codes: not the owner, run not eligible, cost cap, used link', async t => {
+  let token = await confirmLink();
+  let call = await server(t);
+  const other = await call('POST', '/links/use', 4, { token });
+  assert.equal(other.status, 403); assert.equal(other.body.code, 'NOT_OWNER');
+  fixture.store.executions.push({ id: 127, project_id: 29, status: 'FAILED', stages_completed: [], failure_reason: 'Blocked: security vulnerability', source_commit: 'x', image_tag: null, promote_result: null });
+  const notEligible = await call('POST', '/links/use', 3, { token });
+  assert.equal(notEligible.status, 409); assert.equal(notEligible.body.code, 'RUN_NOT_ELIGIBLE');
+  fixture.store.executions.pop();
+  const used = await call('POST', '/links/use', 3, { token });
+  assert.equal(used.status, 200); await settle(fixture.service);
+  const again = await call('POST', '/links/use', 3, { token });
+  assert.equal(again.status, 410); assert.equal(again.body.code, 'LINK_UNUSABLE');
+
+  token = await confirmLink({ env: { INFRA_MAX_HOURLY_COST: 'abc' } });
+  const cap = await call('POST', '/links/use', 3, { token });
+  assert.equal(cap.status, 409); assert.equal(cap.body.code, 'COST_CAP');
+  assert.equal(await fixture.store.currentDeployment(29), null);
+});

@@ -1,13 +1,14 @@
 import StaticDeploymentPanel from "../components/StaticDeploymentPanel";
 import InfrastructureWorkflow from "../components/InfrastructureWorkflow";
 import AutoDeployPanel from "../components/AutoDeployPanel";
+import { projectFromSearch } from "../utils/autoDeploy";
 import { routeTableLabel } from "../lib/cloudRoutes";
 import { useEffect, useState } from "react";
 import PageHeader from "../components/PageHeader";
 import api from "../lib/api";
 
-export function NetworkPanel({ network }) {
-  if (!network) return <div className="card p-5">Select a project to read its AWS network.</div>;
+export function NetworkPanel({ network, projectId }) {
+  if (!network) return <div className="card p-5">{projectId ? `Project #${projectId}: no AWS network snapshot yet.` : "Select a project to read its AWS network."}</div>;
   if (network.status !== "observed") return <div className="card p-5">AWS: {network.status === "not_configured" ? "Not configured" : "Not connected"}. {network.reason}</div>;
   return <section className="card p-5 space-y-4">
     <h3 className="font-bold">Project {network.projectId} AWS Network</h3>
@@ -27,18 +28,18 @@ export function NetworkPanel({ network }) {
   </section>;
 }
 export default function CloudDeployment() {
-  const [projects,setProjects]=useState([]),[project,setProject]=useState(""),[network,setNetwork]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
+  const [projects,setProjects]=useState([]),[project,setProject]=useState(()=>projectFromSearch(typeof window==="undefined"?"":window.location.search)),[network,setNetwork]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
   useEffect(()=>{let active=true;api.get('/projects').then(r=>{if(active)setProjects(r.data.projects||[]);}).catch(()=>{if(active)setError('Unable to load authorized projects.');});return()=>{active=false;};},[]);
   useEffect(()=>{let active=true;setNetwork(null);setLoading(false);if(!project)return()=>{active=false;};setLoading(true);setError("");api.get(`/cloud/projects/${project}/network`,{timeout:30000}).then(r=>{if(active)setNetwork(r.data);}).catch(()=>{if(active)setError('AWS inventory unavailable. No live status verified.');}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[project]);
   return <div className="space-y-6">
     <PageHeader title="Cloud Security Posture" subtitle="Project-scoped cloud network inventory"/>
     <div className="grid md:grid-cols-3 gap-4"><div className="card p-4">AWS: {loading ? "Reading…" : network?.status === "observed" ? "Snapshot available" : network?.status === "not_configured" ? "Not configured" : "Not connected"}</div><div className="card p-4">GCP: Not connected</div><div className="card p-4">Azure: Not connected</div></div>
-    <label className="block">Project <select className="ml-3 bg-[#0b1220] border border-[#1e2d4a] rounded p-2" value={project} onChange={e=>setProject(e.target.value)}><option value="">Select project</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name} (#{p.id})</option>)}</select></label>
+    <label className="block">Project <select className="ml-3 bg-[#0b1220] border border-[#1e2d4a] rounded p-2" value={project} onChange={e=>setProject(e.target.value)}><option value="">Select project</option>{project && !projects.some(p=>String(p.id)===String(project)) && <option value={project}>Project #{project}</option>}{projects.map(p=><option key={p.id} value={p.id}>{p.name} (#{p.id})</option>)}</select></label>
     {error && <p role="alert">{error}</p>}
-    {loading ? <p role="status">Reading AWS inventory…</p> : <NetworkPanel network={network}/>}
+    {loading ? <p role="status">Reading AWS inventory…</p> : <NetworkPanel network={network} projectId={project}/>}
     {project && <StaticDeploymentPanel key={`static-${project}`} projectId={project}/>}
     {project && <InfrastructureWorkflow key={project} projectId={project}/>}
-    <AutoDeployPanel projectId={project}/>
+    <AutoDeployPanel projectId={project} onLinkProject={setProject}/>
     <div className="card p-5"><h3 className="font-bold">Security findings</h3><p>No cloud security assessment is connected. No AWS, GCP or Azure findings are asserted.</p></div>
   </div>;
 }

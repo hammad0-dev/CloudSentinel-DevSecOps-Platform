@@ -12,7 +12,7 @@ const crypto = require('node:crypto');
 const ACTIONS = ['confirm', 'destroy'];
 const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const b64 = buf => buf.toString('base64url');
-const fail = (message, status) => Object.assign(new Error(message), { safe: true, status });
+const fail = (message, status, code = undefined) => Object.assign(new Error(message), { safe: true, status, ...(code ? { code } : {}) });
 
 function linkKey(env = process.env) {
   const secret = env.AUTO_DEPLOY_LINK_SECRET || env.JWT_SECRET;
@@ -45,9 +45,9 @@ class Links {
     if (!row || row.tokenHash !== sha256(token)) throw fail('Invalid link', 400);
     const expected = this.sign({ id: row.id, nonce: m[2], userId: row.userId, projectId: row.projectId, action: row.action, bindingHash: row.bindingHash, expiresAt: new Date(row.expiresAt).toISOString() });
     if (!crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(m[3]))) throw fail('Invalid link', 400);
-    if (row.userId !== userId) throw fail('This link belongs to another user', 403);
-    if (row.usedAt) throw fail('This link was already used', 410);
-    if (Date.parse(row.expiresAt) <= this.now()) throw fail('This link has expired', 410);
+    if (row.userId !== userId) throw fail('This link belongs to another user', 403, 'NOT_OWNER');
+    if (row.usedAt) throw fail('This link was already used', 410, 'LINK_UNUSABLE');
+    if (Date.parse(row.expiresAt) <= this.now()) throw fail('This link has expired', 410, 'LINK_UNUSABLE');
     return row;
   }
 
@@ -57,8 +57,8 @@ class Links {
   async consume(token, userId, { action, projectId, currentBinding }) {
     const row = await this.check(token, userId);
     if (row.action !== action || row.projectId !== projectId) throw fail('Invalid link for this action', 400);
-    if (row.bindingHash !== sha256(currentBinding)) throw fail('This link no longer matches the deployment; use the newest email or the Cloud page', 409);
-    if (!(await this.store.useLinkToken(row.id))) throw fail('This link was already used', 410);
+    if (row.bindingHash !== sha256(currentBinding)) throw fail('This link no longer matches the deployment; use the newest email or the Cloud page', 409, 'LINK_UNUSABLE');
+    if (!(await this.store.useLinkToken(row.id))) throw fail('This link was already used', 410, 'LINK_UNUSABLE');
     return { projectId: row.projectId, action: row.action };
   }
 }

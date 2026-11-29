@@ -178,7 +178,8 @@ test('confirmed once: gates, operator switch, cost cap, limits and a down shared
   assert.match((await l.service.onPipelineFinished({ projectId: 29, executionId: 135 })).skipped, /limit is 1/);
   assert.ok(!l.engine.calls.some(x => ['plan', 'apply'].includes(x.name)));
   // shared environment not running
-  const s = await confirmedAndDestroyed({ kube: fakeKube({ reachable: false }) });
+  const s = await confirmedAndDestroyed();
+  s.service.kube = fakeKube({ reachable: false });
   s.store.executions.push(run(136));
   assert.equal((await s.service.onPipelineFinished({ projectId: 29, executionId: 136 })).skipped, 'shared EKS environment not running');
   assert.equal(s.engine.calls.length, 0);

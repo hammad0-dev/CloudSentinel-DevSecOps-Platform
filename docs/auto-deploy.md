@@ -126,6 +126,7 @@ and idle notices.
 | deployment ready | the app is rolled out; includes the live load-balancer URL |
 | TTL warning | 30 minutes before the auto-destroy |
 | (d) destroyed | after every destroy (owner, admin, timer, recovery) |
+| deployment waiting | the owner confirmed (Cloud page or link) while the shared EKS environment is not running; once per commit and architecture |
 | not started / failed / destroy failed | refusals (cost cap, shared environment, ...), apply failure, destroy failure (also to the admin) |
 | (e) idle environment | admin only |
 
@@ -143,7 +144,7 @@ and idle notices.
   the account ID (`PROMOTE_AWS_ACCOUNT`), otherwise it is dropped. Templates only take project name, architecture,
   stage names, statuses, times and links. GitHub tokens and other project fields are never passed.
 - **Dedupe.** One email per event per recipient. Keys: `pipeline:<run>`, `confirm:<project>:<commit>:<architecture>`,
-  `started:<deployment>`, `ready:<deployment>`, `ttl-warning:<deployment>`, and so on.
+  `started:<deployment>`, `ready:<deployment>`, `waiting:<project>:<commit>:<architecture>`, `ttl-warning:<deployment>`, and so on.
 - **Rate limit.** At most `EMAIL_RATE_PER_HOUR` (default 20) per recipient. Addresses are stored only as SHA-256.
 
 ## Links
@@ -160,6 +161,25 @@ and idle notices.
 The link opens `/cloud?project=<id>&link=<token>`. The panel reads it, removes it from the address bar and only
 describes the action (`POST /links/describe`, which never acts). The action runs after the owner presses the button
 (`POST /links/use`). Tokens travel in POST bodies, never in API URLs that the request log records.
+
+The Cloud page selects the link's project (`?project=<id>`, then the project returned by describe) so it shows behind
+the dialog. After the button is pressed the dialog stays open with only a Close button and shows either
+**Deployment started** or the refusal in red. Every refusal answers `{ error, code? }`; the page maps the codes (and,
+without a code, the message) to plain text and shows any other message as the server wrote it:
+
+| `code` | HTTP | Cause | Shown |
+|---|---|---|---|
+| `SHARED_ENV_DOWN` | 409 | the shared EKS environment is not reachable | not running; the deployment waits; one email |
+| `RUN_NOT_ELIGIBLE` | 409 | the latest run did not pass every gate, or the project is not in auto mode | latest run not eligible |
+| `LINK_UNUSABLE` | 410 / 409 | the link was used, expired, or no longer matches | link already used or expired |
+| `COST_CAP` | 409 | `INFRA_MAX_HOURLY_COST` is invalid | refused by the cost cap |
+| `NOT_OWNER` | 403 / 404 | another user's link or project | only the owner can use it |
+
+**Shared environment not running at confirm time.** `confirm()` now checks that the shared cluster is reachable
+(`kubectl` read only) after the gates and limits and before anything is confirmed in the engine, planned or applied.
+If it is not: nothing is deployed, the link is **not** used up, the architecture confirmation is stored (so the next
+push that passes every gate deploys automatically once the environment runs), audit `auto-waiting` is written, and
+the owner gets the "deployment waiting" email once. The answer is 409 `SHARED_ENV_DOWN`.
 
 ## API
 
@@ -240,10 +260,11 @@ used.
 | `backend/test/auto-deploy-links.test.js` | single use, expiry, another user, tampering, binding mismatch |
 | `backend/test/auto-deploy-confirm.test.js` | the happy path, the gates, an older passing run, settings, operator gate, cost cap, the shared environment missing, the image missing, the confirm link, the Promote hook |
 | `backend/test/auto-deploy-guardrails.test.js` | the warning and the timer, re-arm after restart, idempotent destroy, failure emails, the kill switch, recovery destroy, limits, the idle-environment email |
-| `backend/test/auto-deploy-routes.test.js` | the real HTTP routes: an owner cannot destroy another user's project, admin destroy, the shared cluster cannot be destroyed, the destroy link, flag off |
+| `backend/test/auto-deploy-routes.test.js` | the real HTTP routes: an owner cannot destroy another user's project, admin destroy, the shared cluster cannot be destroyed, the destroy link, flag off; confirm link refusal codes (shared environment down with one waiting email and the link still usable, not eligible, used link, cost cap, not the owner) |
 | `backend/test/auto-deploy-lifecycle.test.js` | the full state machine with every email checked for secrets, flag off and on (default) through `runForPipeline` |
 | `backend/test/eks-workload.test.js` | a destroy re-plan replaces the read-only previous plan, and an old approval never applies |
-| `frontend/src/utils/autoDeploy.test.js` | the countdown, both time zones, link parsing, live URL validation |
+| `frontend/src/utils/autoDeploy.test.js` | the countdown, both time zones, link parsing, live URL validation, refusal text for every code and message, `?project=` parsing |
+| `frontend/tests/auto-deploy-link-render.test.cjs` | the link dialog: before use, each refusal in red with Close only, "Deployment started", project 29 loaded behind it (`cd frontend && node --test tests/*.cjs`) |
 
 ## Limits and notes
 

@@ -6,6 +6,7 @@
 //   POST /api/auto-deploy/:projectId/destroy    owner (own project only) or admin (any project): destroy the deployment
 //   POST /api/auto-deploy/links/describe        {token}: what an emailed link would do (never performs it)
 //   POST /api/auto-deploy/links/use             {token}: perform the link's action (same signed-in user only)
+// A refusal answers {error, code?}; code is one of SHARED_ENV_DOWN, RUN_NOT_ELIGIBLE, LINK_UNUSABLE, COST_CAP, NOT_OWNER.
 const router = require('express').Router();
 const pool = require('../db');
 const auth = require('../middleware/auth');
@@ -38,7 +39,10 @@ function handle(fn) {
     res.set('Cache-Control', 'no-store');
     if (!config().enabled) return res.status(404).json({ error: 'Auto deploy is disabled' });
     try { res.json(await fn(req)); }
-    catch (e) { res.status(e.safe ? e.status || 409 : 503).json({ error: e.safe ? e.message : 'Auto deploy unavailable; nothing was changed' }); }
+    catch (e) {
+      const body = e.safe ? { error: e.message, ...(e.code ? { code: e.code } : {}) } : { error: 'Auto deploy unavailable; nothing was changed' };
+      res.status(e.safe ? e.status || 409 : 503).json(body);
+    }
   };
 }
 
@@ -46,7 +50,7 @@ router.post('/links/describe', handle(async req => service().links.describe(req.
 router.post('/links/use', handle(async req => {
   const s = service(), d = await s.links.describe(req.body?.token, req.user.id);
   const project = await s.store.projectById(d.projectId);
-  if (!project || project.user_id !== req.user.id) throw Object.assign(new Error('Project not found'), { safe: true, status: 404 });
+  if (!project || project.user_id !== req.user.id) throw Object.assign(new Error('Project not found'), { safe: true, status: 404, code: 'NOT_OWNER' });
   if (d.action === 'confirm') return s.confirm(project, req.user.id, { token: req.body.token });
   if (d.action === 'destroy') {
     await s.links.consume(req.body.token, req.user.id, { action: 'destroy', projectId: project.id, currentBinding: `plan:${await s.currentPlanHash(project.id)}` });

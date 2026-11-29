@@ -40,3 +40,31 @@ export function safeLiveUrl(url) {
   const u = String(url || '');
   return /^https?:\/\/[a-z0-9.-]{4,253}(:[0-9]{1,5})?\/?$/.test(u) ? u : null;
 }
+
+// Plain-language text for a refused POST /auto-deploy/links/use (or confirm). status: HTTP status (0/undefined for
+// no answer); data: the response body { error, code? }. Known reasons map to fixed text; anything else shows the
+// server's own message. Never returns an empty string.
+const REFUSALS = {
+  SHARED_ENV_DOWN: 'The shared deployment environment is not running, so nothing was deployed. Your confirmation is kept: the deployment waits until the environment is up. You get one email about it.',
+  RUN_NOT_ELIGIBLE: 'The latest pipeline run of this project is not eligible for deployment (it did not pass every gate). Fix the findings, run the pipeline again, then confirm.',
+  LINK_UNUSABLE: 'This link was already used or has expired. Use the newest email, or confirm from this page.',
+  COST_CAP: 'The deployment was refused by the cost cap (INFRA_MAX_HOURLY_COST). Nothing was deployed; ask an administrator to check the cap.',
+  NOT_OWNER: 'Only the owner of this project can use this link. Sign in with the account that received the email.',
+};
+export function linkRefusal(status, data) {
+  const code = data?.code, message = typeof data?.error === 'string' ? data.error : '';
+  if (REFUSALS[code]) return REFUSALS[code];
+  if (/shared EKS environment (is )?not running/i.test(message)) return REFUSALS.SHARED_ENV_DOWN;
+  if (/already used|has expired|no longer matches/i.test(message) || status === 410) return REFUSALS.LINK_UNUSABLE;
+  if (/INFRA_MAX_HOURLY_COST|over the cap/i.test(message)) return REFUSALS.COST_CAP;
+  if (/belongs to another user/i.test(message) || status === 403 || (status === 404 && /Project not found/.test(message))) return REFUSALS.NOT_OWNER;
+  if (/^Cannot confirm|latest pipeline run|no pipeline run/i.test(message)) return REFUSALS.RUN_NOT_ELIGIBLE;
+  if (message) return message;
+  return status ? `The request was refused (HTTP ${status}). Nothing was changed.` : 'The server could not be reached. Nothing was changed.';
+}
+
+// Project to show behind an emailed link: /cloud?project=<id>. Returns the id as a string, or '' when absent/invalid.
+export function projectFromSearch(search) {
+  const id = Number(new URLSearchParams(search || '').get('project'));
+  return Number.isSafeInteger(id) && id > 0 ? String(id) : '';
+}
