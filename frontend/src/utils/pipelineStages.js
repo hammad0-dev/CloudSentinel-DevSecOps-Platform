@@ -1,6 +1,51 @@
-// Pipeline stage list for the CI/CD view. "Promote" (promote to EKS) is shown only when the execution has a
-// promote_result, so projects with promote_target=none look exactly as before.
-export const BASE_STAGES = ["SAST", "Dependency", "IaC", "Deploy", "DAST"];
+// Pipeline stage list for the CI/CD view: SAST -> Dependency -> IaC -> DAST -> Promote. The Minikube test deploy is
+// not a stage of its own: DAST needs it, so it is shown inside the DAST card ("Test environment: ready/failed").
+// "Promote" (promote to EKS) is shown only when the execution has a promote_result.
+export const BASE_STAGES = ["SAST", "Dependency", "IaC", "DAST"];
+
+// stages_completed without the internal "Deploy" entry (the test environment of DAST).
+export function visibleCompletedStages(stagesCompleted) {
+  return String(stagesCompleted || "").split(",").map((s) => s.trim()).filter((s) => s && s !== "Deploy");
+}
+
+// DAST test environment line: { status, label, stagingUrl }.
+export function testEnvironmentView(pipeline, deployment) {
+  const done = String(pipeline?.stages_completed || "").split(",").map((s) => s.trim());
+  const own = deployment && (!deployment.pipeline_execution_id || deployment.pipeline_execution_id === pipeline?.id) ? deployment : null;
+  let status = "not run";
+  if (done.includes("Deploy") || own?.status === "SUCCESS") status = "ready";
+  else if (pipeline?.status === "NEEDS_FIX") status = "needs fix";
+  else if (pipeline?.status === "RUNNING" && done.includes("IaC")) status = "starting";
+  else if (own?.status === "FAILED" || /^(Deploy stage|Test environment for DAST) failed/i.test(pipeline?.failure_reason || "")) status = "failed";
+  return { status, label: `Test environment: ${status}`, stagingUrl: status === "ready" ? own?.staging_url || null : null };
+}
+
+function parseJson(v) {
+  if (!v) return null;
+  if (typeof v === "string") { try { return JSON.parse(v); } catch { return null; } }
+  return typeof v === "object" ? v : null;
+}
+
+// NEEDS FIX details of a run, or null.
+export function needsFixView(pipeline) {
+  if (pipeline?.status !== "NEEDS_FIX") return null;
+  const problems = (parseJson(pipeline.needs_fix)?.problems || []).slice(0, 20).map((p) => ({
+    location: `${maskIdentifiers(p.file || "file")}${p.line ? ` line ${p.line}` : ""}`,
+    error: maskIdentifiers(p.error || "").slice(0, 400), hint: maskIdentifiers(p.hint || "").slice(0, 300), kind: p.kind || null,
+  }));
+  return { problems, summary: maskIdentifiers(pipeline.failure_reason || "").slice(0, 300), instruction: "Fix the file and push again. The next push runs the pipeline again and continues to DAST and Promote when your files are valid." };
+}
+
+// Which files the run used: the repository's own ("existing") or generated ones.
+export function fileSourcesView(pipeline, deployment) {
+  const f = parseJson(pipeline?.file_sources) || {};
+  const pick = (v) => (["existing", "generated", "none"].includes(v) ? v : null);
+  return [
+    { file: "Dockerfile", source: pick(f.dockerfile) || pick(deployment?.dockerfile_source) },
+    { file: "Kubernetes manifests", source: pick(f.manifests) || pick(deployment?.manifest_source) },
+    { file: "Terraform", source: pick(f.terraform) },
+  ].filter((x) => x.source);
+}
 
 const LABELS = {
   PROMOTED: "Passed",
