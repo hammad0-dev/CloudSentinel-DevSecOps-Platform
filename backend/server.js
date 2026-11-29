@@ -310,6 +310,13 @@ const boot = async () => {
       createAlert: (d) => require("./services/alertStore").createAlert(pool, d),
       onError: (e, stage) => logEvent({ level: "warn", event: "threat_detection_error", detail: { stage, error: String(e?.message || e).slice(0, 300) } }),
     });
+    // FR-19.1/19.2: alerts from real events (blocked / NEEDS_FIX runs, hardcoded-secret findings, CloudTrail when
+    // CLOUDTRAIL_ALERTS=on), deduplicated per event by alertStore.
+    require("./services/eventAlerts").start({
+      pool,
+      createAlert: (d) => require("./services/alertStore").createAlert(pool, d),
+      onError: (e) => logEvent({ level: "warn", event: "event_alert_error", detail: { error: String(e?.message || e).slice(0, 300) } }),
+    });
     // FR-20.4: in-app alert before a secret's expiry date (secret_policies, migration 025); metadata only.
     require("./services/secretsInventory").startExpiryNotifier({
       pool,
