@@ -18,10 +18,15 @@ const PATTERNS = [
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+)?/g, '<redacted>'],
   [/\b(password|passwd|secret|api[_-]?key|access[_-]?key|session[_-]?token)(\s*[:=]\s*)[^\s&<>"']+/gi, '$1$2<redacted>'],
 ];
-function redact(value) {
+// keep: exact strings that survive redaction. Used only for the project's live load-balancer URL in the
+// "deployment ready" email, which service.js validates first (http(s)://host[:port], no account ID in it).
+function redact(value, keep = []) {
   let s = String(value ?? '');
+  const kept = keep.filter(k => typeof k === 'string' && k.length >= 8);
+  kept.forEach((k, i) => { s = s.split(k).join(`\u0000KEEP${i}\u0000`); });
   for (const [re, to] of PATTERNS) s = s.replace(re, to);
-  return s;
+  kept.forEach((k, i) => { s = s.split(`\u0000KEEP${i}\u0000`).join(k); });
+  return s.replace(/\u0000/g, '');
 }
 const recipientKey = email => crypto.createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex');
 
@@ -52,14 +57,14 @@ class Mailer {
     this.transport = transport || defaultTransport(config.mail);
   }
 
-  async send({ to, kind, dedupeKey, subject, text, html }) {
+  async send({ to, kind, dedupeKey, subject, text, html, keep = [] }) {
     if (!to) return { status: 'NO_RECIPIENT' };
     if (!/^[a-z0-9_:.-]{1,200}$/i.test(String(dedupeKey || ''))) throw new Error('A dedupe key is required');
     const rk = recipientKey(to), key = `${dedupeKey}:${rk.slice(0, 16)}`;
     const since = new Date(this.now() - 3600 * 1000);
     if ((await this.store.notificationCount(rk, since)) >= this.cfg.mail.perRecipientPerHour) return { status: 'RATE_LIMITED' };
     if (!(await this.store.reserveNotification({ dedupeKey: key, recipientKey: rk, kind }))) return { status: 'DUPLICATE' };
-    const message = { from: this.cfg.mail.from, to, subject: redact(subject).replace(/[\r\n]+/g, ' ').slice(0, 200), text: redact(text), html: redact(html) };
+    const message = { from: this.cfg.mail.from, to, subject: redact(subject).replace(/[\r\n]+/g, ' ').slice(0, 200), text: redact(text, keep), html: redact(html, keep) };
     try {
       await this.transport.sendMail(message);
       await this.store.finishNotification(key, 'SENT');
@@ -72,4 +77,4 @@ class Mailer {
   }
 }
 
-module.exports = { Mailer, redact, recipientKey, fileTransport };
+module.exports = { Mailer, redact, recipientKey, fileTransport, smtpTransport };
