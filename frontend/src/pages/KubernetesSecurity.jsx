@@ -1,67 +1,157 @@
-import {useEffect,useState} from 'react';
-import PageHeader from '../components/PageHeader';
-import SeverityBadge from '../components/SeverityBadge';
-import api from '../lib/api';
-const tableClass='w-full text-base [&_td]:p-4 [&_td]:align-top [&_th]:p-4 [&_tr]:border-b [&_tr]:border-[#1e2d4a]';
-export function KubernetesPanel({data}){
- if(!data)return <div className="card p-5">Select a project to inspect its Kubernetes deployment.</div>;
- if(data.status!=='observed')return <div className="card p-5">{data.status==='not_deployed'?'Not deployed':'Not connected'}. {data.reason}<p>AWS EKS: Not configured</p></div>;
- return <div className="space-y-6">
-  <div className="card p-5 space-y-2"><h3 className="font-bold">Connected • Local Minikube • {data.context}</h3><p>Project {data.projectId} • Namespaces: {data.counts.namespaces} • Pods running: {data.counts.running}/{data.counts.pods} • Ready: {data.counts.ready}/{data.counts.pods}</p><p>Deployment replicas ready: {data.counts.readyReplicas}/{data.counts.desiredReplicas}</p><p>Namespaces: {data.namespaces.join(', ')}</p><p className="text-sm text-slate-400">Read-only snapshot observed {new Date(data.observedAt).toLocaleString()}. Project deployment scope only.</p><p>AWS EKS: Not configured</p></div>
-  <section className="card p-5 overflow-auto"><h3 className="font-bold">Deployment health</h3><table className={tableClass}><thead><tr className="text-left text-slate-400"><th>Namespace</th><th>Deployment</th><th>Desired</th><th>Ready</th><th>Available</th></tr></thead><tbody>{data.deployments.map(d=><tr key={`${d.namespace}/${d.name}`}><td>{d.namespace}</td><td className="font-mono break-all">{d.name}</td><td>{d.desired}</td><td>{d.ready}</td><td>{d.available}</td></tr>)}</tbody></table></section>
-  <section className="card p-5 overflow-auto"><h3 className="font-bold">Pod inventory</h3><table className={tableClass}><thead><tr className="text-left text-slate-400"><th>Namespace</th><th>Pod</th><th>Phase</th><th>Ready</th><th>Restarts</th><th>Images</th></tr></thead><tbody>{data.pods.map(p=><tr key={`${p.namespace}/${p.name}`}><td>{p.namespace}</td><td className="font-mono break-all">{p.name}</td><td>{p.phase}</td><td>{p.ready?'Yes':'No'}</td><td>{p.restarts}</td><td className="font-mono break-all max-w-sm">{p.images.join(', ')}</td></tr>)}</tbody></table>{!data.pods.length&&<p>No matching pods observed.</p>}</section>
-  <section className="card p-5 overflow-auto"><h3 className="font-bold">Security observations</h3><p className="text-sm text-slate-400 my-3">{data.assessment}. These workload checks are not scored; the compliance score below comes from Kyverno policy reports. Missing non-root enforcement does not prove root execution.</p><table className={tableClass}><thead><tr className="text-left text-slate-400"><th>Severity</th><th>Namespace</th><th>Resource</th><th>Kind</th><th>Observed issue</th><th>Recommendation</th></tr></thead><tbody>{data.issues.map((i,n)=><tr key={n}><td><SeverityBadge severity={i.severity}/></td><td>{i.namespace}</td><td className="break-all">{i.resource}</td><td>{i.kind}</td><td>{i.issue}</td><td>{i.recommendation}</td></tr>)}</tbody></table>{!data.issues.length&&<p>No observations from the implemented workload checks. This is not a complete security assessment.</p>}</section>
- </div>;
+// Kubernetes (Modules 9-10): the project's workloads where they actually run.
+//   GET /cluster/projects/:id/kubernetes  EKS when the project is deployed there (pods, deployments, services /
+//                                          load balancer, Kyverno results), Minikube otherwise (inventory + policies)
+//   GET /kubernetes/projects/:id/{rbac,usage}   Minikube RBAC and resource usage
+//   AutoDeployPanel (GET /auto-deploy/:id/status): live URL, TTL countdown and Destroy for the owner on EKS
+import { useEffect, useState } from "react";
+import { Boxes, Box, RefreshCw, ShieldCheck } from "lucide-react";
+import api from "../lib/api";
+import { useAuth } from "../context/AuthContext";
+import { useProjectSelection } from "../lib/projectSelection";
+import AutoDeployPanel from "../components/AutoDeployPanel";
+import { Card, Empty, ErrorState, Kpi, KpiGrid, Loading, PageHeader, PercentBar, ProjectSelector, SelectionGate, SeverityBadge, StatusPill, Table, errorText, when } from "../components/ui";
+
+const STATUS_TEXT = {
+  not_deployed: "Not deployed: the project namespace does not exist yet.",
+  not_connected: "Not connected: the cluster could not be read.",
+  kyverno_not_installed: "Kyverno is not installed on this cluster, so no policy results are available.",
+  metrics_unavailable: "Resource metrics are not available on this cluster.",
+};
+const ClusterState = ({ status }) => <StatusPill tone={status === "observed" ? "ok" : status === "not_deployed" ? "muted" : "warn"}>{status === "observed" ? "Connected" : status === "not_deployed" ? "Not deployed" : "Not connected"}</StatusPill>;
+
+const podColumns = [
+  { key: "name", label: "Pod", className: "mono break-all" },
+  { key: "phase", label: "Phase", render: (p) => <StatusPill tone={p.phase === "Running" ? "ok" : p.phase === "Pending" ? "run" : p.phase === "Succeeded" ? "muted" : "bad"}>{p.phase}</StatusPill> },
+  { key: "ready", label: "Ready", render: (p) => (p.ready ? "Yes" : "No") },
+  { key: "restarts", label: "Restarts", render: (p) => <span className={p.restarts > 3 ? "tone-warn" : ""}>{p.restarts}</span> },
+  { key: "images", label: "Images", render: (p) => <span className="mono text-xs break-all">{(p.images || []).join(", ")}</span> },
+];
+const deploymentColumns = [
+  { key: "name", label: "Deployment", className: "mono break-all" },
+  { key: "replicas", label: "Ready / desired", render: (d) => <span className={d.ready < d.desired ? "tone-warn" : "tone-ok"}>{d.ready}/{d.desired}</span> },
+  { key: "available", label: "Available" },
+];
+const issueColumns = [
+  { key: "severity", label: "Severity", render: (i) => <SeverityBadge severity={i.severity} /> },
+  { key: "resource", label: "Resource", className: "break-all" }, { key: "issue", label: "Observed issue" }, { key: "recommendation", label: "Recommendation" },
+];
+
+// Minikube inventory (GET /kubernetes/projects/:id/inventory shape).
+export function KubernetesPanel({ data }) {
+  if (!data) return <Empty title="Select a project" message="Choose a project to see its Kubernetes workloads." />;
+  if (data.status !== "observed") return <Card title="Local Minikube"><p className="text-sm">{data.status === "not_deployed" ? "Not deployed" : "Not connected"}. {data.reason || STATUS_TEXT[data.status] || ""}</p><p className="text-xs text-[var(--text-tertiary)] mt-1">Not deployed to EKS.</p></Card>;
+  const c = data.counts;
+  return <div className="space-y-4">
+    <KpiGrid>
+      <Kpi label="Cluster" value="Local Minikube" hint={data.context} />
+      <Kpi label="Pods running" value={`${c.running}/${c.pods}`} tone={c.running < c.pods ? "warn" : "ok"} />
+      <Kpi label="Pods ready" value={`${c.ready}/${c.pods}`} tone={c.ready < c.pods ? "warn" : "ok"} />
+      <Kpi label="Replicas ready" value={`${c.readyReplicas}/${c.desiredReplicas}`} />
+      <Kpi label="Namespaces" value={c.namespaces} hint={(data.namespaces || []).join(", ")} />
+      <Kpi label="Security observations" value={data.issues.length} tone={data.issues.length ? "warn" : undefined} />
+    </KpiGrid>
+    <p className="text-xs text-[var(--text-tertiary)]">Read-only snapshot observed {when(data.observedAt)}. Project deployment scope only. Not deployed to EKS.</p>
+    <div className="grid xl:grid-cols-2 gap-4">
+      <Card title="Deployments"><Table label="Deployments" rows={data.deployments} rowKey={(d) => `${d.namespace}/${d.name}`} columns={deploymentColumns} /></Card>
+      <Card title="Pods"><Table label="Pods" rows={data.pods} rowKey={(p) => `${p.namespace}/${p.name}`} columns={podColumns} empty="No matching pods observed." /></Card>
+    </div>
+    <Card title="Security observations" subtitle={`${data.assessment}. These workload checks are not scored; the compliance score below comes from Kyverno policy reports.`}>
+      <Table label="Security observations" rows={data.issues} columns={issueColumns} empty="No observations from the implemented workload checks." />
+    </Card>
+  </div>;
 }
-const statusText={not_deployed:'Not deployed: project namespace does not exist yet.',not_connected:'Not connected.',kyverno_not_installed:'Not available on this cluster: Kyverno is not installed, so no compliance score can be calculated.',metrics_unavailable:'Not available on this cluster.'};
-// SRS FR-17.6: score from Kyverno PolicyReport results (backend/services/kubernetesPolicy.js complianceScore).
-export function ComplianceScore({compliance}){
- if(!compliance)return null;
- if(compliance.score===null)return <div className="card p-4"><h4 className="font-semibold">Kubernetes compliance score</h4><p className="mt-1">Not available yet: {compliance.text}.</p></div>;
- const tone=compliance.score>=90?'text-green-400':compliance.score>=70?'text-yellow-300':'text-red-400';
- return <div className="card p-4"><h4 className="font-semibold">Kubernetes compliance score</h4><p className={`text-3xl font-bold ${tone}`}>{compliance.score}%</p><p className="text-sm">{compliance.pass} pass • {compliance.fail} fail • {compliance.warn+compliance.error} warn/error • {compliance.skip} skipped</p><p className="text-xs text-slate-400">{compliance.basis}.</p></div>;
+
+// Kyverno: score, per-policy pass / fail and failing resources. Same shape on Minikube and EKS.
+export function PolicyPanel({ data }) {
+  if (!data) return null;
+  if (data.status !== "observed") return <Card title="Kyverno policies"><p className="text-sm">{STATUS_TEXT[data.status] || data.reason || "Policy results unavailable."}</p></Card>;
+  const score = data.compliance?.score ?? null;
+  return <Card title="Kyverno policies" subtitle={`Policy report results${data.observedAt ? `, observed ${when(data.observedAt)}` : ""}`}>
+    <div className="grid md:grid-cols-[16rem_minmax(0,1fr)] gap-4 mb-4">
+      <div className="space-y-2"><p className="kpi-label flex items-center gap-1"><ShieldCheck size={13} aria-hidden />Kubernetes compliance score</p>
+        {score === null ? <p className="text-sm text-[var(--text-secondary)]">Not available yet: {data.compliance?.text || "no policy results"}.</p>
+          : <><p className={`kpi-value ${score >= 90 ? "tone-ok" : score >= 70 ? "tone-warn" : "tone-bad"}`}>{score}%</p><p className="text-xs text-[var(--text-secondary)]">{data.compliance.pass} pass · {data.compliance.fail} fail · {data.compliance.warn + data.compliance.error} warn/error · {data.compliance.skip} skipped</p></>}
+      </div>
+      <div className="space-y-2">{data.policies.map((p) => { const r = data.results.find((x) => x.policy === p.name) || { pass: 0, fail: 0 }; const total = r.pass + r.fail; return <PercentBar key={p.name} label={`${p.name} (${p.action})`} value={total ? (r.pass / total) * 100 : null} tone={r.fail ? "bad" : "ok"} detail={`${r.pass} pass · ${r.fail} fail${p.ready === false ? " · policy not ready" : ""}`} />; })}</div>
+    </div>
+    {!data.policies.length ? <p className="text-sm">No Kyverno policies are installed on this cluster.</p> : null}
+    {data.results.some((r) => r.failures?.length) ? <Table label="Failing resources" rows={data.results.flatMap((r) => (r.failures || []).map((f) => ({ ...f, policy: r.policy })))} rowKey={(f, i) => `${f.policy}-${i}`} columns={[{ key: "policy", label: "Policy", className: "mono" }, { key: "resource", label: "Resource", className: "mono break-all" }, { key: "message", label: "Why it failed" }]} /> : null}
+    {data.blocked?.length ? <div className="mt-3"><h3 className="text-sm font-semibold mb-1">Recent blocked admissions</h3><Table label="Blocked admissions" rows={data.blocked} rowKey={(b, i) => i} columns={[{ key: "time", label: "Time", render: (b) => when(b.time) }, { key: "policy", label: "Policy", className: "mono" }, { key: "count", label: "Count" }, { key: "message", label: "Message" }]} /></div> : null}
+  </Card>;
 }
-const fmtNum=(n,unit)=>n===null||n===undefined?'—':`${n}${unit}`;
-// SRS FR-16.2: CPU and memory from metrics-server, or an honest not-available state.
-export function UsagePanel({data}){
- if(!data)return null;
- if(data.status!=='observed')return <section className="card p-5"><h3 className="font-bold">Resource usage</h3><p className="mt-2">{data.reason||statusText[data.status]||data.status}</p></section>;
- const c=data.cluster;
- return <section className="card p-5 overflow-auto space-y-3"><div><h3 className="font-bold">Resource usage • {data.context}</h3><p className="text-sm text-slate-400">From {data.source}; observed {new Date(data.observedAt).toLocaleString()}.</p></div>
-  <p>Cluster ({c.nodes} node{c.nodes===1?'':'s'}): CPU {fmtNum(c.cpuMillicores,'m')} of {fmtNum(c.allocatableCpuMillicores,'m')} ({fmtNum(c.cpuPercent,'%')}) • Memory {fmtNum(c.memoryMiB,' MiB')} of {fmtNum(c.allocatableMemoryMiB,' MiB')} ({fmtNum(c.memoryPercent,'%')})</p>
-  <table className={tableClass}><thead><tr className="text-left text-slate-400"><th>Node</th><th>CPU</th><th>CPU %</th><th>Memory</th><th>Memory %</th></tr></thead><tbody>{data.nodes.map(n=><tr key={n.name}><td className="font-mono">{n.name}</td><td>{fmtNum(n.cpuMillicores,'m')}</td><td>{fmtNum(n.cpuPercent,'%')}</td><td>{fmtNum(n.memoryMiB,' MiB')}</td><td>{fmtNum(n.memoryPercent,'%')}</td></tr>)}</tbody></table>
-  <h4 className="font-semibold">Project pods in {data.namespace}: CPU {fmtNum(data.project.cpuMillicores,'m')} • Memory {fmtNum(data.project.memoryMiB,' MiB')}</h4>
-  {data.pods.length?<table className={tableClass}><thead><tr className="text-left text-slate-400"><th>Pod</th><th>Containers</th><th>CPU</th><th>Memory</th></tr></thead><tbody>{data.pods.map(p=><tr key={p.name}><td className="font-mono break-all">{p.name}</td><td>{p.containers}</td><td>{fmtNum(p.cpuMillicores,'m')}</td><td>{fmtNum(p.memoryMiB,' MiB')}</td></tr>)}</tbody></table>:<p className="text-sm text-slate-400">No pod metrics for this namespace.</p>}
- </section>;
+
+export function UsagePanel({ data }) {
+  if (!data) return null;
+  if (data.status !== "observed") return <Card title="Resource usage"><p className="text-sm">{data.reason || STATUS_TEXT[data.status] || "Not available."}</p></Card>;
+  const c = data.cluster;
+  return <Card title="Resource usage" subtitle={`From ${data.source}; observed ${when(data.observedAt)}`}>
+    <div className="grid md:grid-cols-2 gap-3 mb-3"><PercentBar label="Cluster CPU" value={c.cpuPercent} tone={c.cpuPercent > 85 ? "bad" : "ok"} detail={`${c.cpuMillicores ?? "—"}m of ${c.allocatableCpuMillicores ?? "—"}m`} /><PercentBar label="Cluster memory" value={c.memoryPercent} tone={c.memoryPercent > 85 ? "bad" : "ok"} detail={`${c.memoryMiB ?? "—"} MiB of ${c.allocatableMemoryMiB ?? "—"} MiB`} /></div>
+    <Table label="Pod usage" rows={data.pods} rowKey={(p) => p.name} empty="No pod metrics for this namespace." columns={[{ key: "name", label: "Pod", className: "mono break-all" }, { key: "containers", label: "Containers" }, { key: "cpuMillicores", label: "CPU (m)" }, { key: "memoryMiB", label: "Memory (MiB)" }]} />
+  </Card>;
 }
-const Flags=({flags})=>flags.length?<div className="flex flex-wrap gap-1">{flags.map(f=><span key={f} className="px-2 py-0.5 rounded text-xs bg-red-500/15 text-red-300">{f}</span>)}</div>:<span className="text-green-400">None</span>;
-const rule=r=>`${r.verbs.join(',')} on ${r.resources.join(',')}${r.apiGroups.filter(Boolean).length?` (${r.apiGroups.filter(Boolean).join(',')})`:''}`;
-export function PolicyPanel({data}){
- if(!data)return null;
- if(data.status!=='observed')return <section className="card p-5"><h3 className="font-bold">Policy enforcement</h3><p className="mt-2">{statusText[data.status]||data.status} {data.reason}</p></section>;
- return <section className="card p-5 overflow-auto space-y-4"><div><h3 className="font-bold">Policy enforcement</h3><p className="text-sm text-slate-400">Kyverno ClusterPolicies for {data.namespace}. Results from PolicyReports; observed {new Date(data.observedAt).toLocaleString()}.</p></div>
-  <ComplianceScore compliance={data.compliance}/>
-  <table className={tableClass}><thead><tr className="text-left text-slate-400"><th>Policy</th><th>Mode</th><th>Pass</th><th>Fail</th><th>Warn/Error</th><th>Failing resources</th></tr></thead><tbody>{data.policies.map(p=>{const r=data.results.find(x=>x.policy===p.name)||{pass:0,fail:0,warn:0,error:0,failures:[]};return <tr key={p.name}><td className="font-mono">{p.name}{!p.ready&&<span className="ml-2 text-xs text-yellow-300">not ready</span>}</td><td>{p.action}</td><td className="text-green-400">{r.pass}</td><td className={r.fail?'text-red-400 font-semibold':''}>{r.fail}</td><td>{r.warn+r.error}</td><td className="text-sm">{r.failures.map((f,i)=><div key={i}><span className="font-mono">{f.resource}</span>: {f.message}</div>)}</td></tr>})}</tbody></table>
-  {!data.policies.length&&<p>No ClusterPolicies installed. Apply k8s/kyverno/policies.</p>}
-  <div><h4 className="font-semibold">Recent blocked admissions</h4>{data.blocked.length?<table className={tableClass}><thead><tr className="text-left text-slate-400"><th>Time</th><th>Policy</th><th>Count</th><th>Message</th></tr></thead><tbody>{data.blocked.map((b,i)=><tr key={i}><td>{b.time?new Date(b.time).toLocaleString():'—'}</td><td className="font-mono">{b.policy}</td><td>{b.count}</td><td className="text-sm break-all">{b.message}</td></tr>)}</tbody></table>:<p className="text-sm text-slate-400 mt-2">No blocked admissions recorded for this namespace (events expire after about an hour).</p>}</div>
- </section>;
+
+export function RbacPanel({ data }) {
+  if (!data) return null;
+  if (data.status !== "observed") return <Card title="RBAC"><p className="text-sm">{STATUS_TEXT[data.status] || data.reason || "Not available."}</p></Card>;
+  const s = data.summary;
+  return <Card title="RBAC" actions={<StatusPill tone={s.compliant ? "ok" : "bad"}>{s.compliant ? "Least privilege" : `${s.wildcardRoles} wildcard role(s), ${s.clusterAdminBindings} cluster-admin binding(s)`}</StatusPill>}>
+    <Table label="Roles" rows={data.roles} rowKey={(r) => r.name} empty={`No Roles in ${data.namespace}.`} columns={[{ key: "name", label: "Role", className: "mono" }, { key: "rules", label: "Rules", render: (r) => r.rules.map((x, i) => <div key={i} className="text-xs">{x.verbs.join(",")} on {x.resources.join(",")}</div>) }, { key: "flags", label: "Flags", render: (r) => (r.flags.length ? r.flags.map((f) => <StatusPill key={f} tone="bad">{f}</StatusPill>) : <StatusPill tone="ok">None</StatusPill>) }]} />
+  </Card>;
 }
-export function RbacPanel({data}){
- if(!data)return null;
- if(data.status!=='observed')return <section className="card p-5"><h3 className="font-bold">RBAC</h3><p className="mt-2">{statusText[data.status]||data.status} {data.reason}</p></section>;
- const s=data.summary;
- return <section className="card p-5 overflow-auto space-y-4"><div><h3 className="font-bold">RBAC</h3><p className={s.compliant?'text-green-400':'text-red-400'}>{s.compliant?'Least privilege: no wildcard roles or cluster-admin bindings.':`${s.wildcardRoles} wildcard role(s), ${s.clusterAdminBindings} cluster-admin binding(s).`}</p></div>
-  <table className={tableClass}><thead><tr className="text-left text-slate-400"><th>Role</th><th>Rules</th><th>Flags</th></tr></thead><tbody>{data.roles.map(r=><tr key={r.name}><td className="font-mono">{r.name}</td><td className="text-sm">{r.rules.map((x,i)=><div key={i}>{rule(x)}</div>)}</td><td><Flags flags={r.flags}/></td></tr>)}</tbody></table>
-  <table className={tableClass}><thead><tr className="text-left text-slate-400"><th>RoleBinding</th><th>Role</th><th>Subjects</th><th>Flags</th></tr></thead><tbody>{data.bindings.map(b=><tr key={b.name}><td className="font-mono">{b.name}</td><td>{b.roleRef.kind}/{b.roleRef.name}</td><td className="text-sm">{b.subjects.map(x=>`${x.kind}/${x.name}`).join(', ')}</td><td><Flags flags={b.flags}/></td></tr>)}</tbody></table>
-  {!data.roles.length&&!data.bindings.length&&<p>No Roles or RoleBindings in {data.namespace}.</p>}
- </section>;
+
+// EKS view (GET /cluster/projects/:id/kubernetes with cluster "eks").
+export function EksPanel({ data }) {
+  if (data.status !== "observed") return <Card title="AWS EKS" actions={<ClusterState status={data.status} />}><p className="text-sm">{data.reason || STATUS_TEXT[data.status]}</p></Card>;
+  const c = data.counts, lb = (data.services || []).find((s) => s.type === "LoadBalancer");
+  return <div className="space-y-4">
+    <KpiGrid>
+      <Kpi label="Cluster" value="AWS EKS" hint={`namespace ${data.namespace}`} icon={Boxes} />
+      <Kpi label="Pods running" value={`${c.running}/${c.pods}`} tone={c.running < c.pods ? "warn" : "ok"} icon={Box} />
+      <Kpi label="Pods ready" value={`${c.ready}/${c.pods}`} tone={c.ready < c.pods ? "warn" : "ok"} />
+      <Kpi label="Replicas ready" value={`${c.readyReplicas}/${c.desiredReplicas}`} />
+      <Kpi label="Load balancer" value={lb ? (lb.loadBalancer === "assigned" ? "Assigned" : "Pending") : "None"} tone={lb?.loadBalancer === "assigned" ? "ok" : lb ? "warn" : undefined} hint={lb ? `${lb.name} · ports ${lb.ports.join(", ")}` : null} />
+      <Kpi label="Kyverno score" value={data.policies?.compliance?.score != null ? `${data.policies.compliance.score}%` : null} tone={data.policies?.compliance?.score >= 90 ? "ok" : data.policies?.compliance?.score != null ? "warn" : undefined} />
+    </KpiGrid>
+    <p className="text-xs text-[var(--text-tertiary)]">Read-only snapshot observed {when(data.observedAt)}.</p>
+    <div className="grid xl:grid-cols-2 gap-4">
+      <Card title="Deployments"><Table label="Deployments" rows={data.deployments} rowKey={(d) => d.name} columns={deploymentColumns} /></Card>
+      <Card title="Pods"><Table label="Pods" rows={data.pods} rowKey={(p) => p.name} columns={podColumns} empty="No pods observed." /></Card>
+    </div>
+    {data.issues?.length ? <Card title="Security observations"><Table label="Security observations" rows={data.issues} columns={issueColumns} /></Card> : null}
+  </div>;
 }
-export default function KubernetesSecurity(){
- const [projects,setProjects]=useState([]),[project,setProject]=useState(''),[data,setData]=useState(null),[policies,setPolicies]=useState(null),[rbac,setRbac]=useState(null),[usage,setUsage]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
- useEffect(()=>{let active=true;api.get('/projects').then(r=>{if(active)setProjects(r.data.projects||[])}).catch(()=>{if(active)setError('Unable to load authorized projects.')});return()=>{active=false}},[]);
- useEffect(()=>{let active=true;setData(null);setLoading(false);if(!project)return()=>{active=false};setLoading(true);setError('');api.get(`/kubernetes/projects/${project}/inventory`,{timeout:30000}).then(r=>{if(active)setData(r.data)}).catch(()=>{if(active)setError('Kubernetes inventory unavailable. No cluster status verified.')}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[project]);
- useEffect(()=>{let active=true;setPolicies(null);setRbac(null);setUsage(null);if(!project)return()=>{active=false};
-  const load=(path,set)=>api.get(`/kubernetes/projects/${project}/${path}`,{timeout:30000}).then(r=>{if(active)set(r.data)}).catch(()=>{if(active)set({status:'not_connected',reason:`${path} unavailable.`})});
-  load('policies',setPolicies);load('rbac',setRbac);load('usage',setUsage);return()=>{active=false}},[project]);
- return <div className="space-y-6"><PageHeader title="Kubernetes Security" subtitle="Project-scoped local cluster inventory and security observations"/><label className="block">Project <select className="ml-3 bg-[#0b1220] border border-[#1e2d4a] rounded p-2" value={project} onChange={e=>setProject(e.target.value)}><option value="">Select project</option>{projects.map(p=><option value={p.id} key={p.id}>{p.name} (#{p.id})</option>)}</select></label>{error&&<p role="alert">{error}</p>}{loading?<p role="status">Reading Minikube…</p>:<KubernetesPanel data={data}/>}<UsagePanel data={usage}/><PolicyPanel data={policies}/><RbacPanel data={rbac}/></div>;
+
+export default function KubernetesSecurity() {
+  const { user } = useAuth() || {};
+  const selection = useProjectSelection({ userId: user?.id });
+  const { projectId } = selection;
+  const [data, setData] = useState(null), [rbac, setRbac] = useState(null), [usage, setUsage] = useState(null);
+  const [loading, setLoading] = useState(false), [error, setError] = useState(""), [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setData(null); setRbac(null); setUsage(null);
+    if (!projectId) return () => { active = false; };
+    setLoading(true); setError("");
+    api.get(`/cluster/projects/${projectId}/kubernetes`, { timeout: 30000 })
+      .then((r) => {
+        if (!active) return;
+        setData(r.data);
+        if (r.data.cluster !== "eks") for (const [path, set] of [["rbac", setRbac], ["usage", setUsage]]) api.get(`/kubernetes/projects/${projectId}/${path}`, { timeout: 30000 }).then((x) => { if (active) set(x.data); }).catch(() => { if (active) set({ status: "not_connected", reason: `${path === "rbac" ? "RBAC" : "Usage"} unavailable.` }); });
+      })
+      .catch((e) => { if (active) setError(errorText(e, "Kubernetes data unavailable. No cluster status verified.")); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [projectId, revision]);
+  const eks = data?.cluster === "eks";
+  return <div className="space-y-4">
+    <PageHeader title="Kubernetes" subtitle={data ? `${data.clusterType}${data.namespace ? ` · ${data.namespace}` : ""}` : "Workloads, Kyverno policy results and RBAC for the selected project"} selector={<ProjectSelector selection={selection} />}
+      actions={<button className="secondary-btn inline-flex items-center gap-1.5" disabled={loading || !projectId} onClick={() => setRevision((n) => n + 1)}><RefreshCw size={13} aria-hidden />Refresh</button>} />
+    <SelectionGate selection={selection}>
+      {error ? <ErrorState message={error} onRetry={() => setRevision((n) => n + 1)} /> : null}
+      {loading && !data ? <Loading label="Reading the cluster…" /> : data ? <>
+        {eks ? <><EksPanel data={data} /><AutoDeployPanel projectId={projectId} /><PolicyPanel data={data.policies} /></>
+          : <><KubernetesPanel data={data.inventory} /><UsagePanel data={usage} /><PolicyPanel data={data.policies} /><RbacPanel data={rbac} /></>}
+      </> : null}
+    </SelectionGate>
+  </div>;
 }

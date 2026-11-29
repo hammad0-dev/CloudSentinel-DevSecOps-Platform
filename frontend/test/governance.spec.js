@@ -29,11 +29,11 @@ async function setup(page,{fail=false,delay=0}={}) {
   return json({});
  });return seen;
 }
-test('dashboard renders stored metrics, charts, loading and project/date filters',async({page})=>{
- const seen=await setup(page,{delay:250});await page.goto('/dashboard');await expect(page.getByRole('status')).toBeVisible();await expect(page.getByRole('heading',{name:'Severity distribution'})).toBeVisible();await expect(page.locator('.recharts-wrapper')).toHaveCount(7);
+test('security analytics renders stored metrics, charts, loading and project/date filters',async({page})=>{
+ const seen=await setup(page,{delay:250});await page.goto('/analytics');await expect(page.getByRole('status')).toBeVisible();await expect(page.getByRole('heading',{name:'Severity distribution'})).toBeVisible();await expect(page.locator('.recharts-wrapper')).toHaveCount(7);
  await page.getByLabel('Project',{exact:true}).selectOption('3');await expect(page.getByText('Not assessed',{exact:true})).toBeVisible();await page.getByLabel('from',{exact:true}).fill('2026-01-01');await expect.poll(()=>seen.some(r=>r.query.includes('project=3')&&r.query.includes('from=2026-01-01'))).toBeTruthy();await expect(page.getByText('No findings match this selection.',{exact:false})).toBeVisible();
 });
-test('API failure presents retry and successful recovery',async({page})=>{await setup(page,{fail:true});await page.goto('/dashboard');await expect(page.getByRole('alert')).toContainText('database unavailable');await page.getByRole('button',{name:'Retry',exact:true}).click();await expect(page.getByRole('heading',{name:'Severity distribution'})).toBeVisible();});
+test('API failure presents retry and successful recovery',async({page})=>{await setup(page,{fail:true});await page.goto('/analytics');await expect(page.getByRole('alert')).toContainText('database unavailable');await page.getByRole('button',{name:'Retry',exact:true}).click();await expect(page.getByRole('heading',{name:'Severity distribution'})).toBeVisible();});
 test('findings support search, sort, paging, scanner/status filters and reviewed details',async({page})=>{
  const seen=await setup(page);await page.goto('/findings');await page.getByRole('button',{name:'Next',exact:true}).click();await expect(page.getByText('TEST FIXTURE Page two')).toBeVisible();
  await page.getByLabel('Search findings').fill('CWE-89');await page.getByLabel('source',{exact:true}).selectOption('SAST');await page.getByLabel('status',{exact:true}).selectOption('OPEN');await page.getByLabel('Sort',{exact:true}).selectOption('oldest');await expect.poll(()=>seen.some(r=>r.query.includes('search=CWE-89')&&r.query.includes('sort=oldest'))).toBeTruthy();

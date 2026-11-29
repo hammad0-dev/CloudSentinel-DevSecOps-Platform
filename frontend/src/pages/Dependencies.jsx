@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Cell, PieChart, Pie, ResponsiveContainer, Tooltip } from "recharts";
 import { AlertTriangle, Download, FileJson2, Package, ScanSearch, ShieldAlert } from "lucide-react";
 import PageHeader from "../components/PageHeader";
+import { useAuth } from "../context/AuthContext";
+import { useProjectSelection } from "../lib/projectSelection";
+import { SelectionGate } from "../components/ui";
 import SeverityBadge from "../components/SeverityBadge";
 import liveApi from "../lib/api";
 
@@ -16,24 +19,17 @@ export default function Dependencies() {
   const reportProjectId = searchParams.get("projectId");
   const api = executionResultsApi(liveApi, reportProjectId, executionId);
 
-  const [projects, setProjects] = useState([]);
-  const [selected, setSelected] = useState("");
+  const { user } = useAuth() || {};
+  const selection = useProjectSelection({ userId: user?.id, syncUrl: !executionId });
+  const projects = selection.projects;
+  const selected = executionId ? String(reportProjectId || "") : selection.projectId;
+  const setSelected = selection.setProjectId;
   const [tab, setTab] = useState("Vulnerabilities");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [sbomLoading, setSbomLoading] = useState(false);
 
-  useEffect(() => {
-    api
-      .get("/projects")
-      .then((r) => {
-        const list = r.data.projects || [];
-        setProjects(list);
-        if (list.length) setSelected(reportProjectId || String(list[0].id));
-      })
-      .catch(() => setProjects([]));
-  }, []);
 
   useEffect(() => {
     if (!selected) return;
@@ -175,7 +171,7 @@ export default function Dependencies() {
         subtitle="Trivy-powered supply chain vulnerability scanning"
         actions={
           <div className="flex items-center gap-2 flex-wrap">
-            <select className="input" value={selected} disabled={Boolean(executionId)} onChange={(e) => setSelected(e.target.value)}>
+            <select aria-label="Project" className="input" value={selected} disabled={Boolean(executionId)} onChange={(e) => setSelected(e.target.value)}>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}

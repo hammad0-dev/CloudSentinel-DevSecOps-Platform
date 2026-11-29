@@ -10,7 +10,7 @@ const sources=['SAST','DEPENDENCY','IAC','IMAGE','DAST','ACTIVE_DAST'];
 const severities=['CRITICAL','HIGH','MEDIUM','LOW','INFO','UNKNOWN'];
 const statuses=['OPEN','RESOLVED','ACCEPTED_RISK','FALSE_POSITIVE'];
 const colors=['#f85149','#f0883e','#d29922','#58a6ff','#8b949e','#bc8cff'];
-const tabs=[['/dashboard','Unified Dashboard'],['/findings','Vulnerability Findings'],['/compliance','Compliance Overview'],['/analytics','Security Analytics'],['/reports','Reports']];
+const tabs=[['/analytics','Security Analytics'],['/findings','Vulnerability Findings'],['/reports','Reports']];
 const date=value=>value?new Date(value).toLocaleString():'Not available';
 function Chart({title,data,type='bar',label='name'}) {
  const populated=data?.some(d=>d.value>0);
@@ -53,7 +53,7 @@ export default function GovernanceDashboard() {
  const isCompliance=pathname==='/compliance',isReports=pathname==='/reports',isFindings=pathname==='/findings';
  const chooseMapping=id=>{const next=new URLSearchParams(params);if(id)next.set('mapping',id);else next.delete('mapping');next.delete('page');window.scrollTo(0,0);setParams(next);};
  return <div className="space-y-5 min-w-0 governance-page">
- <PageHeader title={tabs.find(t=>t[0]===pathname)?.[1]||'Unified Dashboard'} subtitle="Stored security evidence across your projects" actions={<button className="secondary-btn" disabled={loading} onClick={refresh}>Refresh stored results</button>}/>
+ <PageHeader title={tabs.find(t=>t[0]===pathname)?.[1]||'Security Analytics'} subtitle="Stored security evidence across your projects" actions={<button className="secondary-btn" disabled={loading} onClick={refresh}>Refresh stored results</button>}/>
  <nav aria-label="Governance navigation" className="flex gap-2 flex-wrap">{tabs.map(([to,label])=><Link key={to} to={`${to}?${query}`} aria-current={pathname===to?'page':undefined} className={pathname===to?'primary-btn':'secondary-btn'}>{label}</Link>)}</nav>
  <form className="card p-4 flex flex-wrap items-end gap-3" onSubmit={e=>e.preventDefault()} aria-label="Finding filters">
  <label>Project<select aria-label="Project" className="input block" value={params.get('project')||''} onChange={e=>change('project',e.target.value)}><option value="">All projects</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>

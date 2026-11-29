@@ -1,3 +1,4 @@
+import { deploymentView, runStatus } from "../utils/views";
 import { useEffect, useState } from 'react';
 import api from '../lib/api';
 import { countdown, bothZones, linkFromSearch, withoutLink, safeLiveUrl, linkRefusal, sharedEnvironmentText, liveUrlView, healthText } from '../utils/autoDeploy';
@@ -102,9 +103,9 @@ export default function AutoDeployPanel({ projectId, onLinkProject }) {
   const d = state.deployment, open = d && OPEN.includes(d.status), run_ = state.latestRun;
   const canConfirm = state.autoMode && run_?.gatesPassed && !open && state.operatorReady && state.costCapSet;
   return <section className="card p-5 space-y-3">
-    <h3 className="font-bold">Auto deploy</h3>
+    <h3 className="card-title">EKS deployment</h3>
     {!state.autoMode && <p className="text-sm text-slate-400">Off for this project. It needs Promote target "eks" with approval "auto_after_gates".</p>}
-    <p>Latest pipeline run: {run_ ? `#${run_.id} ${run_.status} • ${run_.gatesPassed ? 'all gates passed' : `not deployable: ${run_.reason}`}` : 'none yet'}</p>
+    <p>Latest pipeline run: {run_ ? `#${run_.id} ${runStatus(run_.status).label} • ${run_.gatesPassed ? 'all gates passed' : `not deployable: ${run_.reason}`}` : 'none yet'}</p>
     {!state.operatorReady && <p className="text-amber-300 text-sm">Automatic deployment is disabled by the operator.</p>}
     {sharedEnvironmentText(state) && <p className={`text-sm ${state.sharedEnvironment?.status === 'failed' ? 'text-amber-300' : 'text-slate-300'}`}>{sharedEnvironmentText(state)}</p>}
     {!state.costCapSet && <p className="text-amber-300 text-sm">INFRA_MAX_HOURLY_COST is invalid; automatic deployment is refused.</p>}
@@ -113,7 +114,7 @@ export default function AutoDeployPanel({ projectId, onLinkProject }) {
       {open && safeLiveUrl(d.liveUrl) && <p>Live URL: <a className="text-emerald-300 underline break-all" href={safeLiveUrl(d.liveUrl)} target="_blank" rel="noopener noreferrer">{safeLiveUrl(d.liveUrl)}</a></p>}
       {liveUrlView(d).status === 'pending' && <p className="text-sm text-slate-400">{liveUrlView(d).text}</p>}
       {d.status === 'ACTIVE' && healthText(d.health) && <p className={`text-sm ${d.health.status === 'healthy' ? 'text-emerald-300' : 'text-amber-300'}`}>{healthText(d.health)}</p>}
-      <p>Deployment: <strong>{d.status}</strong>{d.architecture ? ` • ${d.architecture}` : ''}{d.estimatedHourlyCost !== null ? ` • about USD ${d.estimatedHourlyCost.toFixed(3)} per hour` : ''}</p>
+      <p>Deployment: <span className={`pill pill-${deploymentView(state).tone}`}>{deploymentView(state).label}</span>{d.architecture ? ` • ${d.architecture}` : ''}{d.estimatedHourlyCost !== null ? ` • about USD ${d.estimatedHourlyCost.toFixed(3)} per hour` : ''}</p>
       {open && d.expiresAt && <p>Auto-destroy: {bothZones(d.expiresAt)} ({countdown(d.expiresAt, now)})</p>}
       {d.destroyedAt && <p className="text-sm text-slate-400">Destroyed {bothZones(d.destroyedAt)}</p>}
       {d.error && <p className="text-amber-300 text-sm">{d.error}</p>}

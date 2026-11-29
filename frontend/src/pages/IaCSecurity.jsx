@@ -3,6 +3,9 @@ import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { ShieldAlert, TriangleAlert, FileCode2, ScanSearch } from "lucide-react";
 import PageHeader from "../components/PageHeader";
+import { useAuth } from "../context/AuthContext";
+import { useProjectSelection } from "../lib/projectSelection";
+import { SelectionGate } from "../components/ui";
 import SeverityBadge from "../components/SeverityBadge";
 import liveApi from "../lib/api";
 
@@ -21,8 +24,11 @@ export default function IaCSecurity() {
   const reportProjectId = searchParams.get("projectId");
   const api = executionResultsApi(liveApi, reportProjectId, executionId);
 
-  const [projects, setProjects]   = useState([]);
-  const [selected, setSelected]   = useState("");
+  const { user } = useAuth() || {};
+  const selection = useProjectSelection({ userId: user?.id, syncUrl: !executionId });
+  const projects = selection.projects;
+  const selected = executionId ? String(reportProjectId || "") : selection.projectId;
+  const setSelected = selection.setProjectId;
   const [data, setData]           = useState(null);
   const [loading, setLoading]     = useState(false);
   const [scanning, setScanning]   = useState(false);
@@ -30,16 +36,6 @@ export default function IaCSecurity() {
   const [severityTab, setSeverityTab] = useState("ALL");
   const [search, setSearch]       = useState("");
 
-  // Load project list
-  useEffect(() => {
-    api.get("/projects")
-      .then((r) => {
-        const list = r.data.projects || [];
-        setProjects(list);
-        if (list.length) setSelected(reportProjectId || String(list[0].id));
-      })
-      .catch(() => setProjects([]));
-  }, []);
 
   // Load findings when project changes
   useEffect(() => {
@@ -104,6 +100,7 @@ export default function IaCSecurity() {
         actions={
           <div className="flex items-center gap-3">
             <select
+              aria-label="Project"
               className="input"
               value={selected} disabled={Boolean(executionId)}
               onChange={(e) => { setSelected(e.target.value); setExpanded(null); setSeverityTab("ALL"); }}
@@ -139,7 +136,7 @@ export default function IaCSecurity() {
       {/* Summary cards */}
       <div className="grid md:grid-cols-5 gap-4">
         {[
-          { label: "Files Scanned", value: filesScanned, icon: FileCode2, cls: "border-[#1e2d4a]" },
+          { label: "Files with findings", value: filesScanned, icon: FileCode2, cls: "border-[#1e2d4a]" },
           { label: "Critical",  value: summary.critical ?? 0, icon: ShieldAlert, cls: SEV_COLORS.CRITICAL },
           { label: "High",      value: summary.high     ?? 0, icon: ShieldAlert, cls: SEV_COLORS.HIGH },
           { label: "Medium",    value: summary.medium   ?? 0, icon: ShieldAlert, cls: SEV_COLORS.MEDIUM },

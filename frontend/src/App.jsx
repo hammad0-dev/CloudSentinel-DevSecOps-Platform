@@ -21,6 +21,8 @@ import KubernetesSecurity from "./pages/KubernetesSecurity";
 import ComplianceDashboard from "./pages/ComplianceDashboard";
 import MonitoringAlerts from "./pages/MonitoringAlerts";
 import SecretsManagement from "./pages/SecretsManagement";
+import SecurityResults from "./pages/SecurityResults";
+import GovernanceDashboard from "./pages/GovernanceDashboard";
 import ProfileSettings from "./pages/ProfileSettings";
 
 function ProtectedRoute({ children }) {
@@ -43,9 +45,13 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-        <Route path="/findings" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-        <Route path="/analytics" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-        <Route path="/reports" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+        <Route path="/findings" element={<ProtectedRoute><GovernanceDashboard /></ProtectedRoute>} />
+        <Route path="/analytics" element={<ProtectedRoute><GovernanceDashboard /></ProtectedRoute>} />
+        <Route path="/reports" element={<ProtectedRoute><GovernanceDashboard /></ProtectedRoute>} />
+        <Route path="/results/sast" element={<ProtectedRoute><SecurityResults kind="sast" /></ProtectedRoute>} />
+        <Route path="/results/dast" element={<ProtectedRoute><SecurityResults kind="dast" /></ProtectedRoute>} />
+        <Route path="/results/dependencies" element={<ProtectedRoute><Dependencies /></ProtectedRoute>} />
+        <Route path="/results/iac" element={<ProtectedRoute><IaCSecurity /></ProtectedRoute>} />
         <Route path="/projects" element={<ProtectedRoute><ProjectsPage /></ProtectedRoute>} />
         <Route path="/projects/:id" element={<ProtectedRoute><ProjectDetails /></ProtectedRoute>} />
         <Route path="/projects/:id/sast" element={<ProtectedRoute><SASTResults /></ProtectedRoute>} />
