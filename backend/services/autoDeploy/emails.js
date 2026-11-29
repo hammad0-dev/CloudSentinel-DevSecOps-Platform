@@ -72,6 +72,10 @@ const templates = {
     `CloudSentinel did not deploy ${project(p)}: ${reason}.`,
     automatic ? 'Nothing was applied. The next pipeline run that passes every gate tries again automatically once the cause is fixed.' : 'Nothing was applied. When the cause is fixed, confirm the architecture again on the Cloud page.',
   ]),
+  deploymentWaiting: ({ project: p, architecture, cloudUrl }) => build(`deployment of ${project(p)} is waiting for the shared environment`, [
+    `You confirmed the ${architecture} architecture of ${project(p)}, but the shared EKS environment is not running, so nothing was deployed and nothing was applied.`,
+    'The deployment is waiting until the environment is up: your confirmation is kept, so the next push that passes every gate deploys automatically once the environment is running. You can also press "Confirm and deploy" on the Cloud page then.',
+  ], [{ label: 'Open the Cloud page', url: cloudUrl }]),
   // (d)
   destroyed: ({ project: p, reason, at, standing = false }) => build(`deployment of ${project(p)} destroyed`, [
     `The deployment of ${project(p)} was destroyed at ${when(at)}.`,

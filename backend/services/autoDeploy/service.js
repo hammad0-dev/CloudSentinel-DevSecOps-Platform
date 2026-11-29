@@ -19,7 +19,9 @@ const { estimate, withinCap } = require('./cost');
 const { requiredStages, SUCCESS } = require('../promoteStage');
 const { namespaceFor } = require('./kube');
 
-const fail = (message, status = 409) => Object.assign(new Error(message), { safe: true, status });
+// code: a stable reason for the Cloud page (SHARED_ENV_DOWN, RUN_NOT_ELIGIBLE, LINK_UNUSABLE, COST_CAP, NOT_OWNER).
+const fail = (message, status = 409, code = undefined) => Object.assign(new Error(message), { safe: true, status, ...(code ? { code } : {}) });
+const SHARED_DOWN = 'shared EKS environment not running';
 const OPEN = ['DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROY_FAILED'];
 // Engine states in which a fresh analysis cannot discard anything (no plan awaiting approval, no infrastructure).
 const ANALYZABLE = ['NOT_STARTED', 'ANALYZED', 'CONFIRMED', 'MANUAL_REVIEW', 'STATIC_SITE', 'DESTROYED', undefined];
@@ -125,7 +127,7 @@ class AutoDeploy {
     if (!standing) return this.requestConfirmation(project, execution);
     const blocked = await this.blocker(project);
     if (blocked) return { notified: 'status', skipped: blocked };
-    if (!(await this.kube.reachable().catch(() => false))) return { notified: 'status', skipped: 'shared EKS environment not running' };
+    if (!(await this.kube.reachable().catch(() => false))) return { notified: 'status', skipped: SHARED_DOWN };
     const data = await this.engine.analyze(project, principalFor(project.user_id));
     if (data.classification?.result !== 'CONTAINER') return { notified: 'status', skipped: 'the repository needs a manual architecture review' };
     if (architectureKey(data.classification) !== standing.architecture_key) return this.requestConfirmation(project, execution, { data, changedFrom: standing.architecture });
@@ -171,16 +173,30 @@ class AutoDeploy {
   // ---- owner confirms (button: no token; emailed link: token) -------------------------------------------------
   async confirm(project, userId, { token = null, architecture: chosen } = {}) {
     this.assertEnabled();
-    if (project.user_id !== userId) throw fail('Project not found', 404); // only the owner confirms
-    if (!this.autoMode(project)) throw fail('Auto deploy needs Promote target "eks" with approval "auto_after_gates" for this project');
+    if (project.user_id !== userId) throw fail('Project not found', 404, 'NOT_OWNER'); // only the owner confirms
+    if (!this.autoMode(project)) throw fail('Auto deploy needs Promote target "eks" with approval "auto_after_gates" for this project', 409, 'RUN_NOT_ELIGIBLE');
     const execution = await this.store.latestExecution(project.id);
     const gate = gateResult(execution);
-    if (!gate.passed) throw fail(`Cannot confirm: ${gate.reason}. Fix the findings and run the pipeline again.`);
+    if (!gate.passed) throw fail(`Cannot confirm: ${gate.reason}. Fix the findings and run the pipeline again.`, 409, 'RUN_NOT_ELIGIBLE');
     const blocked = await this.blocker(project);
-    if (blocked) throw fail(blocked);
+    if (blocked) throw fail(blocked, 409, /^INFRA_MAX_HOURLY_COST/.test(blocked) ? 'COST_CAP' : undefined);
     const data = await this.engine.analyze(project, principalFor(project.user_id));
     if (data.classification?.result !== 'CONTAINER') throw fail('This repository needs a manual architecture review; auto deploy supports container projects only');
-    return this.startDeployment(project, { data, architecture: chosen || data.classification.architecture, executionId: gate.executionId, via: token ? 'email-link' : 'cloud-page', userId, token });
+    const architecture = chosen || data.classification.architecture;
+    if (!(await this.kube.reachable().catch(() => false))) return this.waitForSharedEnvironment(project, { data, architecture });
+    return this.startDeployment(project, { data, architecture, executionId: gate.executionId, via: token ? 'email-link' : 'cloud-page', userId, token });
+  }
+
+  // The owner confirmed but the shared EKS environment is not running. Nothing is applied and the link is not used
+  // up. The confirmation is remembered, so the next push that passes every gate deploys once the environment runs;
+  // the owner gets one email per commit and architecture saying so. Answers 409 SHARED_ENV_DOWN.
+  async waitForSharedEnvironment(project, { data, architecture }) {
+    await this.store.saveConfirmation({ projectId: project.id, userId: project.user_id, architecture, architectureKey: architectureKey(data.classification) })
+      .catch(() => this.log.error?.('[auto-deploy] could not store the architecture confirmation (is migration 028 applied?)'));
+    await this.audit(project.id, { action: 'auto-waiting', architecture, reason: SHARED_DOWN });
+    await this.notifyOwner(project, 'deployment-waiting', `waiting:${project.id}:${data.commit}:${architecture}`, templates.deploymentWaiting({ project, architecture, cloudUrl: this.cloudUrl(project.id) }))
+      .catch(() => this.log.error?.('[auto-deploy] could not send the waiting email'));
+    throw fail(SHARED_DOWN, 409, 'SHARED_ENV_DOWN');
   }
 
   // engine confirm -> (owner confirmations: remember it for later runs) -> deployment row (limits) -> deploy job
