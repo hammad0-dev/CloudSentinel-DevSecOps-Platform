@@ -129,35 +129,29 @@ const analyzeRepository = async (repoUrl, githubToken) => {
     }
   }
 
-  let language = repoData.language || null;
+  let language = null;
   let framework = null;
   let databaseTech = null;
 
-  const candidates = ["package.json", "requirements.txt", "pom.xml", "build.gradle"];
-  for (const file of candidates) {
+  // Manifests (content only for the Python ones and package.json; missing files are expected).
+  const files = {};
+  for (const file of ["package.json", "requirements.txt", "pyproject.toml", "pom.xml", "build.gradle"]) {
     try {
-      const fileRes = await axios.get(
-        `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/contents/${file}`,
-        { headers }
-      );
-      if (file === "package.json") {
-        const content = Buffer.from(fileRes.data.content, "base64").toString("utf8");
-        const pkg = JSON.parse(content);
-        const detected = detectFromPackageJson(pkg);
-        framework = detected.framework;
-        databaseTech = detected.database;
-        language = language || "JavaScript";
-      } else if (file === "requirements.txt") {
-        language = language || "Python";
-        framework = framework || "Python";
-      } else if (file === "pom.xml" || file === "build.gradle") {
-        language = language || "Java";
-        framework = framework || "Spring";
-      }
-    } catch (error) {
-      // File not found is expected for many repositories.
-    }
+      const fileRes = await axios.get(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}/contents/${file}`, { headers });
+      files[file] = Buffer.from(fileRes.data.content || "", "base64").toString("utf8").slice(0, 200000);
+    } catch (error) { /* not in this repository */ }
   }
+  if (files["package.json"] !== undefined) {
+    try { const detected = detectFromPackageJson(JSON.parse(files["package.json"])); framework = detected.framework; databaseTech = detected.database; } catch { /* invalid package.json */ }
+  }
+  // Language = majority by bytes among programming languages (GitHub languages API), not GitHub's single
+  // "language" field, which counts HTML templates and picks e.g. "HTML" for a FastAPI app.
+  let languages = null;
+  try { languages = (await axios.get(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}/languages`, { headers })).data; } catch { languages = null; }
+  const chosen = require("../services/repoLanguage").chooseLanguage(languages || (repoData.language ? { [repoData.language]: 1 } : {}), files);
+  language = chosen.language || (files["pom.xml"] !== undefined || files["build.gradle"] !== undefined ? "Java" : null);
+  if (chosen.framework) framework = chosen.framework;
+  else if (language === "Java") framework = framework || "Spring";
 
   return {
     repoData,

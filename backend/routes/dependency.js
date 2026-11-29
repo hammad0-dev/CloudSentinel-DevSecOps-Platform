@@ -437,23 +437,16 @@ router.get("/:projectId", auth, async (req, res) => {
       [projectId]
     );
     const latestScan = scanRes.rows[0] || null;
-
-    const componentsRes = await pool.query(
-      "SELECT pkg_name, pkg_version, pkg_type, license, cve_id, severity, cvss_score, fixed_version, description FROM sbom_components WHERE project_id = $1 ORDER BY severity, pkg_name",
-      [projectId]
-    );
-
-    const vulnerable = componentsRes.rows.filter((c) => c.cve_id);
-    const packages = componentsRes.rows;
-
-    const licenseMap = {};
-    packages.forEach((p) => {
-      const lic = p.license || "Unknown";
-      licenseMap[lic] = (licenseMap[lic] || 0) + 1;
-    });
-    const licenses = Object.entries(licenseMap).map(([name, value]) => ({ name, value }));
-
-    return res.json({ latestScan, packages, vulnerable, licenses });
+    // Rows of the latest COMPLETED scan only (earlier scans' rows are history, not current findings), one row per
+    // CVE + package + version, and totals computed from exactly those rows (services/findingDedup.js).
+    const done = latestScan?.status === "COMPLETED" ? latestScan
+      : (await pool.query("SELECT id, completed_at FROM dependency_scans WHERE project_id = $1 AND status = 'COMPLETED' ORDER BY started_at DESC LIMIT 1", [projectId])).rows[0] || null;
+    const componentsRes = done ? await pool.query(
+      "SELECT pkg_name, pkg_version, pkg_type, license, cve_id, severity, cvss_score, fixed_version, description FROM sbom_components WHERE project_id = $1 AND scan_id = $2 ORDER BY severity, pkg_name",
+      [projectId, done.id]
+    ) : { rows: [] };
+    const view = require("../services/findingDedup").dependencyView(componentsRes.rows);
+    return res.json({ latestScan, resultsScanId: done?.id || null, resultsCompletedAt: done?.completed_at || null, ...view });
   } catch (error) {
     return res.status(500).json({ error: "Server error. Please try again." });
   }

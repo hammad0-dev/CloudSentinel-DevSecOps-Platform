@@ -5,6 +5,7 @@
 //   PUT    /api/secrets/projects/:projectId/policies       rotation days / expiry date of one secret
 //   PUT    /api/secrets/projects/:projectId/type-policies  rotation days for a Secret type (inherited by its secrets)
 //   POST   /api/secrets/projects/:projectId/:name/rotate   rotate (Kubernetes Secret or AWS Secrets Manager); records who/when
+//   POST   /api/secrets/projects/:projectId/secrets        add a secret (Kubernetes and/or AWS Secrets Manager); value never returned
 //   GET    /api/secrets/projects/:projectId/injection      which secrets each Deployment's pods receive (names only)
 //   GET    /api/secrets/projects/:projectId/members        read-only members
 //   POST   /api/secrets/projects/:projectId/members        add a member by email
@@ -28,6 +29,7 @@ function create({ db = require('../db'), service = require('../services/secretsS
   router.get('/projects/:projectId/members', handle(req => service.members(db, req.user, req.params.projectId, deps), 'Members unavailable'));
   router.post('/projects/:projectId/members', handle(req => service.addMember(db, req.user, req.params.projectId, req.body, deps), 'Member could not be added'));
   router.delete('/projects/:projectId/members/:userId', handle(req => service.removeMember(db, req.user, req.params.projectId, req.params.userId, deps), 'Member could not be removed'));
+  router.post('/projects/:projectId/secrets', handle(req => service.createSecret(db, req.user, req.params.projectId, req.body, deps), 'The secret could not be created'));
   router.post('/projects/:projectId/:name/rotate', handle(req => service.rotate(db, req.user, req.params.projectId, req.params.name, req.body, deps), 'Rotation failed'));
   return router;
 }

@@ -458,7 +458,7 @@ router.get("/:projectId", auth, async (req, res) => {
       [projectId]
     );
     const lastScanRes = await pool.query(
-      "SELECT completed_at FROM scan_history WHERE project_id = $1 ORDER BY started_at DESC LIMIT 1",
+      "SELECT status, started_at, completed_at FROM scan_history WHERE project_id = $1 AND scan_type = 'SAST' ORDER BY started_at DESC LIMIT 1",
       [projectId]
     );
     const engine = await latestSastEngine(projectId);
@@ -466,14 +466,16 @@ router.get("/:projectId", auth, async (req, res) => {
     const summary = rows.rows.reduce(
       (acc, item) => {
         const sev = item.severity?.toUpperCase();
-        if (sev === "CRITICAL") acc.critical += 1;
-        else if (sev === "MAJOR" || sev === "HIGH") acc.major += 1;
-        else if (sev === "MINOR" || sev === "LOW") acc.minor += 1;
+        // major = high, minor = medium + low (legacy names kept); medium findings were counted as info before.
+        if (sev === "CRITICAL" || sev === "BLOCKER") acc.critical += 1;
+        else if (sev === "MAJOR" || sev === "HIGH") { acc.major += 1; acc.high += 1; }
+        else if (sev === "MEDIUM") { acc.minor += 1; acc.medium += 1; }
+        else if (sev === "MINOR" || sev === "LOW") { acc.minor += 1; acc.low += 1; }
         else acc.info += 1;
         acc.total += 1;
         return acc;
       },
-      { critical: 0, major: 0, minor: 0, info: 0, total: 0 }
+      { critical: 0, high: 0, medium: 0, low: 0, major: 0, minor: 0, info: 0, total: 0 }
     );
 
     const vulnerabilities = rows.rows.sort((a, b) => {
@@ -496,6 +498,8 @@ router.get("/:projectId", auth, async (req, res) => {
       summary,
       vulnerabilities,
       lastScan: lastScanRes.rows[0]?.completed_at || null,
+      lastScanStatus: lastScanRes.rows[0]?.status || null,
+      lastScanStartedAt: lastScanRes.rows[0]?.started_at || null,
       engine,
       sonarMetrics,
     });

@@ -3,16 +3,10 @@ const {SEVERITIES,STATUSES}=require('./normalize');
 const {owasp,cis,OWASP_VERSION}=require('./registry');
 const {selection,scope}=require('./query');
 const CORE=['SAST','DEPENDENCY','IAC','IMAGE','DAST'];
-const WEIGHTS={CRITICAL:10,HIGH:5,MEDIUM:2,LOW:1,INFO:0,UNKNOWN:10};
-const methodology='Filtered posture indicator: W = sum of unresolved unique finding weights (Critical 10, High 5, Medium 2, Low 1, Info 0, Unknown 10). Open and accepted risk count; resolved and false positives do not. C = complete latest project/scanner assessments / (selected projects x 5 core sources). Score = round(95 x C / (1 + W / (10 x selected projects))). No complete assessments = Not assessed. Maximum 95; this is not CVSS, a certification, or proof of security. Status is current; date filters select observations, not historical status snapshots.';
+// The one security score definition (services/governance/securityScore.js, docs/security-score.md).
+const {score,methodology}=require('./securityScore');
+const WEIGHTS={CRITICAL:25,HIGH:10,MEDIUM:2,LOW:0.5,INFO:0,UNKNOWN:2};
 function group(rows,key,label) {const map=new Map();for(const r of rows){const k=String(r[key]);if(!map.has(k))map.set(k,{name:label?r[label]:k,value:0,id:k});map.get(k).value++;}return [...map.values()].sort((a,b)=>b.value-a.value);}
-function score(findings,scans,projects) {
- const slots=projects.length*CORE.length;
- const assessed=scans.filter(s=>CORE.includes(s.source)&&s.details_complete).length;
- const weight=findings.filter(f=>['OPEN','ACCEPTED_RISK'].includes(f.status)).reduce((n,f)=>n+WEIGHTS[f.severity],0);
- const coverage=slots?Math.min(1,assessed/slots):0;
- return {value:assessed&&projects.length?Math.round(95*coverage/(1+weight/(10*projects.length))):null,weightedUnresolved:weight,assessedSlots:assessed,totalSlots:slots,coverage,methodology};
-}
 function compliance(findings) {
  return require('./assessments').buildCompliance(findings);
 }

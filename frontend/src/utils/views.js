@@ -123,13 +123,6 @@ export function secretWarnings(secrets) {
     .map((s) => ({ key: `${s.namespace}/${s.name}`, name: s.name, text: s.expiry?.status === "EXPIRED" || s.expiry?.status === "EXPIRING_SOON" ? s.expiry.text : s.rotation.text, tone: s.expiry?.status === "EXPIRED" ? "bad" : "warn" }));
 }
 
-// Compliance per-category bars: each category's share of all mapped findings (not a pass rate).
-export function categoryShares(rows) {
-  const list = (rows || []).filter((r) => Number(r.findings) > 0);
-  const total = list.reduce((n, r) => n + Number(r.findings), 0);
-  return list.map((r) => ({ id: r.id, name: r.name, findings: Number(r.findings), percent: total ? (Number(r.findings) / total) * 100 : null }))
-    .sort((a, b) => b.findings - a.findings);
-}
 
 // Monitoring: newest-first merge of log lines (tail polling), dropping exact duplicates, capped.
 export function mergeLogLines(prev, next, cap = 500) {
@@ -142,6 +135,7 @@ export function mergeLogLines(prev, next, cap = 500) {
 // Monitoring: what the alert is about (affected component), from its stored details.
 export function affectedComponent(alert) {
   const d = alert?.details || {};
+  if (d.component) return String(d.component);
   if (d.namespace && d.pod) return `Pod ${d.namespace}/${d.pod}${d.container ? ` (container ${d.container})` : ""}`;
   if (d.namespace) return `Namespace ${d.namespace}`;
   if (d.secret || d.name) return `Secret ${d.namespace ? `${d.namespace}/` : ""}${d.secret || d.name}`;

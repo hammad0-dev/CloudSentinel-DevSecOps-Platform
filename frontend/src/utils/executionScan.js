@@ -1,5 +1,22 @@
 import { normalizeSeverity } from "./executionReport.js";
 
+// Same rule as backend/services/findingDedup.js: one row per key, the most severe kept, duplicate_count merged.
+const RANK = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, UNKNOWN: 4, INFORMATIONAL: 5, NONE: 6 };
+export function dedupe(rows, keyOf) {
+  const map = new Map();
+  for (const r of rows || []) {
+    const k = keyOf(r), prev = map.get(k), rank = (x) => RANK[normalizeSeverity(x.severity)] ?? 4;
+    if (!prev) map.set(k, { ...r, duplicate_count: 1 });
+    else map.set(k, { ...(rank(r) < rank(prev) ? r : prev), duplicate_count: prev.duplicate_count + 1 });
+  }
+  return [...map.values()];
+}
+export function totals(rows) {
+  const t = { total: rows.length, critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
+  for (const r of rows) { const s = normalizeSeverity(r.severity).toLowerCase(); if (s in t && s !== "total") t[s]++; else t.unknown++; }
+  return t;
+}
+
 export function getExecutionResultsLink(name, projectId, executionId) {
   const query = `?projectId=${encodeURIComponent(projectId)}&executionId=${encodeURIComponent(executionId)}`;
   const paths = { SAST: `/projects/${projectId}/sast`, "Dependency / SBOM": "/dependencies", IaC: "/iac", "Container image": `/projects/${projectId}/image`, DAST: `/projects/${projectId}/dast` };
@@ -12,14 +29,20 @@ export function executionScanData(report, kind) {
   if (kind === "sast") return {
     summary: { critical: scan?.critical || 0, major: scan?.high || 0, minor: scan?.medium || 0, total: scan?.total_issues || 0 },
     vulnerabilities: findings.map(f => ({ ...f, severity: ({ HIGH: "MAJOR", MEDIUM: "MINOR" })[normalizeSeverity(f.severity)] || f.severity })),
-    lastScan: scan?.completed_at || scan?.started_at,
+    lastScan: scan?.completed_at || scan?.started_at, lastScanStatus: scan?.status || null,
   };
   if (kind === "dependency") {
     // Clean packages (no known vulnerability) come back separately as inventory, not as findings.
-    const packages = [...findings, ...(report.inventory?.dependencyClean || []).map(p => ({ ...p, cve_id: null, severity: "NONE" }))];
+    const vulnerable = dedupe(findings.filter(f => f.cve_id), f => `${f.cve_id}|${f.pkg_name}|${f.pkg_version}`);
+    const packages = dedupe([...vulnerable, ...(report.inventory?.dependencyClean || []).map(p => ({ ...p, cve_id: null, severity: "NONE" }))], f => `${f.pkg_name}|${f.pkg_version}|${f.cve_id || ""}`);
     const licenses = new Map();
     packages.forEach(f => licenses.set(f.license || "Unknown", (licenses.get(f.license || "Unknown") || 0) + 1));
-    return { latestScan: scan, packages, vulnerable: findings.filter(f => f.cve_id), licenses: [...licenses].map(([name, value]) => ({ name, value })) };
+    return { latestScan: scan, resultsScanId: scan?.id || null, packages, vulnerable, licenses: [...licenses].map(([name, value]) => ({ name, value })),
+      summary: { ...totals(vulnerable), packages: new Set(packages.map(p => `${p.pkg_name}|${p.pkg_version}`)).size, rawRecords: findings.filter(f => f.cve_id).length } };
+  }
+  if (kind === "iac") {
+    const rows = dedupe(findings, f => `${f.misconfig_id}|${f.config_file}|${f.start_line ?? ""}`);
+    return { latestScan: scan, resultsScanId: scan?.id || null, findings: rows, summary: { ...totals(rows), rawRecords: findings.length } };
   }
   return { latestScan: scan, findings, summary: { ...scan, total: scan?.total_findings || 0 }, target_url: scan?.target_url || "" };
 }

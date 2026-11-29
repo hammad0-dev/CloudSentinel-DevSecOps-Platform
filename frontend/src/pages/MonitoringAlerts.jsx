@@ -25,6 +25,11 @@ export const RULE_TITLES = {
   k8s_pod_restart_loop: "Pod restart loop",
   kyverno_denied_spike: "Kyverno policy-denied spike",
   secret_expiring: "Secret expiring or expired",
+  pipeline_blocked: "Pipeline blocked by a security gate",
+  pipeline_needs_fix: "Pipeline waiting for a file fix",
+  hardcoded_secret: "Hardcoded secret in code",
+  kyverno_admission_denied: "Kyverno blocked a deployment",
+  cloudtrail_suspicious_api: "Suspicious AWS API call (CloudTrail)",
 };
 
 export function alertSummary(alert) {
@@ -94,6 +99,7 @@ export function AlertDetail({ alert, context, contextError, note, setNote, busy,
     <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-y-1.5 text-sm mb-3">
       <dt className="text-[var(--text-tertiary)]">Description</dt><dd>{alert.details?.description || alertSummary(alert)}</dd>
       <dt className="text-[var(--text-tertiary)]">Raised</dt><dd>{when(alert.created_at)}</dd>
+      {alert.details?.eventAt ? <><dt className="text-[var(--text-tertiary)]">Event time</dt><dd>{when(alert.details.eventAt)}</dd></> : null}
       <dt className="text-[var(--text-tertiary)]">Affected component</dt><dd>{affectedComponent(alert)}</dd>
       <dt className="text-[var(--text-tertiary)]">Source</dt><dd>{alert.source}</dd>
       <dt className="text-[var(--text-tertiary)]">Status</dt><dd><StatusPill tone={STATUS_TONE[alert.status]}>{alert.status === "ACKNOWLEDGED" ? "Acknowledged" : alert.status === "RESOLVED" ? `Resolved ${when(alert.resolved_at)}` : "Open"}</StatusPill></dd>
@@ -157,6 +163,7 @@ export default function MonitoringAlerts() {
   const [note, setNote] = useState(""), [busy, setBusy] = useState(false);
   const [logSource, setLogSource] = useState(""), [logs, setLogs] = useState([]), [logError, setLogError] = useState(""), [tailing, setTailing] = useState(true), [logUpdated, setLogUpdated] = useState(null), [logMode, setLogMode] = useState("connecting");
   const [cluster, setCluster] = useState(null), [clusterError, setClusterError] = useState("");
+  const [loki, setLoki] = useState(null);
   const filtersRef = useRef({ severity, status, project });
   filtersRef.current = { severity, status, project };
   const ready = !selection.loading && selection.projects.length > 0;
@@ -227,6 +234,16 @@ export default function MonitoringAlerts() {
     return () => { active = false; clearInterval(t); };
   }, [project]);
 
+  // Loki status in plain words (reachable / unreachable / not configured), refreshed every minute.
+  useEffect(() => {
+    if (!ready) return undefined;
+    let active = true;
+    const read = () => api.get("/monitoring/logs/status").then((r) => { if (active) setLoki(r.data); }).catch(() => { if (active) setLoki({ status: "unknown", text: "Log storage status unavailable." }); });
+    read();
+    const t = setInterval(read, 60000);
+    return () => { active = false; clearInterval(t); };
+  }, [ready]);
+
   const openAlert = async (alert) => {
     setSelected(alert); setNote(""); setContext(null); setContextError("");
     try { setContext((await api.get(`/monitoring/alerts/${alert.id}/context`)).data); }
@@ -248,7 +265,7 @@ export default function MonitoringAlerts() {
   const modeLabel = mode === "live" ? "Live" : mode === "polling" ? `Polling every ${POLL_MS / 1000}s` : "Connecting…";
   return <div className="space-y-4">
     <PageHeader title="Monitoring and threat detection" subtitle="Security alerts, logs and cluster metrics for your projects" selector={<ProjectSelector selection={selection} allowAll />}
-      actions={<StatusPill tone={mode === "live" ? "ok" : mode === "polling" ? "warn" : "muted"}><Radio size={11} aria-hidden />{modeLabel}</StatusPill>} />
+      actions={<><StatusPill tone={loki?.status === "reachable" ? "ok" : loki ? "warn" : "muted"}>Loki: {loki ? (loki.status === "reachable" ? "reachable" : loki.status === "not_configured" ? "not configured" : loki.status) : "checking"}</StatusPill><StatusPill tone={mode === "live" ? "ok" : mode === "polling" ? "warn" : "muted"}><Radio size={11} aria-hidden />{modeLabel}</StatusPill></>} />
     <SelectionGate selection={selection} needProject={false}>
       {critical ? <div role="alert" className="card p-3 row-critical flex items-center gap-2 text-sm"><Siren size={16} className="tone-bad" aria-hidden /><b>{critical} critical alert{critical === 1 ? "" : "s"}</b> need a response.</div> : null}
       <KpiGrid>
@@ -269,6 +286,7 @@ export default function MonitoringAlerts() {
         <div>{loading ? <Loading label="Loading alerts…" /> : <AlertList alerts={alerts} selectedId={selected?.id} onOpen={openAlert} />}</div>
         <AlertDetail alert={selected} context={context} contextError={contextError} note={note} setNote={setNote} busy={busy} onTransition={transition} />
       </div>
+      {loki && loki.status !== "reachable" ? <div role="alert" className="card p-3 text-sm flex items-center gap-2 border-amber-500/40"><StatusPill tone="warn">Loki: {loki.status === "not_configured" ? "not configured" : loki.status === "unreachable" ? "unreachable" : "unknown"}</StatusPill>{loki.text}</div> : null}
       <Card title="Live log stream" subtitle={`${project ? `Project #${project}: backend logs with its projectId and pod logs from its namespace` : "All projects you own"} · ${!tailing ? "paused" : logMode === "live" ? "live (streaming)" : logMode === "polling" ? `polling every ${TAIL_MS / 1000}s` : "connecting…"}${logUpdated ? ` · last update ${ago(logUpdated)}` : ""}`}
         actions={<>
           <select className="input w-auto" value={logSource} onChange={(e) => { setLogSource(e.target.value); setLogs([]); }} aria-label="Log source"><option value="">All sources</option>{logSources(project).map((s) => <option key={s} value={s}>{s}</option>)}</select>

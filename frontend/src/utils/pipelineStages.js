@@ -85,6 +85,36 @@ export function maskIdentifiers(text) {
   return MASKS.reduce((s, [re, to]) => s.replace(re, to), String(text ?? ""));
 }
 
+// Short plain-language reason for the Promote card: a known reason becomes one complete sentence; anything else
+// is the stage status with environment variable names, account IDs and hosts removed. Never cut mid-sentence.
+const PROMOTE_REASONS = [
+  [/shared EKS environment not running/i, () => "Skipped: shared EKS environment not running"],
+  [/cluster not reachable/i, () => "Skipped: EKS cluster not reachable"],
+  [/^target unavailable/i, () => "Skipped: promotion to EKS is not configured on this server"],
+  [/^earlier stage did not pass: (.+)$/i, (m) => `Not run: an earlier stage did not pass (${m[1].replace(/[A-Z][A-Z0-9]*(_[A-Z0-9]+)+/g, "").trim()})`],
+  [/staging image identity/i, () => "Failed: the tested image could not be identified"],
+  [/^infrastructure step failed/i, () => "Failed: the infrastructure step failed"],
+  [/component projects need one scanned image/i, () => "Needs review: multi-component projects need one tested image per component"],
+  [/not in the configured registry/i, () => "Failed: the project's image registry is not set up"],
+  [/^manifest generation failed/i, () => "Failed: the Kubernetes manifests could not be generated"],
+  [/already promoted and healthy/i, () => "Already live: this commit is deployed and healthy"],
+  [/deployed but its health check failed/i, () => "Failed: deployed, but the health check failed"],
+  [/already exists in the registry/i, () => "Failed: this image tag already exists in the registry"],
+  [/^registry push failed/i, () => "Failed: pushing the image to the registry failed"],
+  [/^admission dry run refused/i, () => "Failed: cluster policies (Kyverno) refused the manifests"],
+  [/^kubectl apply failed/i, () => "Failed: applying the manifests to the cluster failed"],
+  [/^(rollout|health check) failed; rollback done/i, (m) => `Failed: ${m[1]} failed; the previous version was restored`],
+  [/^(rollout|health check) failed; rollback not possible/i, (m) => `Failed: ${m[1]} failed and the previous version could not be restored`],
+];
+const STATUS_TEXT = { PROMOTED: "Promoted", ALREADY_PROMOTED: "Already live", FAILED: "Failed", APPROVAL_REQUIRED: "Waiting for infrastructure approval", NEEDS_REVIEW: "Needs review", SKIPPED: "Skipped", NOT_RUN: "Not run" };
+export function promoteReason(status, reason, tag) {
+  const text = String(reason || "").trim();
+  if (status === "PROMOTED") return tag ? `Promoted: image ${String(tag).slice(0, 12)} is live on EKS` : "Promoted: the new image is live on EKS";
+  if (status === "APPROVAL_REQUIRED") return "Waiting for infrastructure approval";
+  for (const [re, to] of PROMOTE_REASONS) { const m = text.match(re); if (m) return to(m); }
+  return `${STATUS_TEXT[status] || "Promote"}${text ? ": see the run report for details" : ""}`;
+}
+
 // What the Promote node shows: status label, the stage's reason, the image tag (short commit) and the plan summary
 // when infrastructure approval is required.
 export function promoteStageView(result) {
@@ -96,7 +126,7 @@ export function promoteStageView(result) {
   return {
     status: LABELS[r.status] || "Pending",
     raw: String(r.status || ""),
-    detail: maskIdentifiers(r.reason || "").slice(0, 200),
+    detail: promoteReason(r.status, r.reason, r.tag),
     tag: r.tag ? String(r.tag).slice(0, 12) : null,
     plan,
     approvedBy: r.approvedBy ? maskIdentifiers(r.approvedBy).slice(0, 100) : null,

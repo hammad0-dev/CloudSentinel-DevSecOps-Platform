@@ -1,7 +1,8 @@
 // CloudSentinel design kit: one look for every page. Cards, KPI tiles, badges, percent bars, the pipeline stage
 // timeline, the project selector and the loading / empty / error states. Presentational only: every value shown
 // comes from the caller (real API data); a missing value is rendered as an explicit "not reported" state.
-import { AlertTriangle, CheckCircle2, ChevronRight, Circle, Inbox, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Circle, Inbox, Info, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { Component } from "react";
 import { Link } from "react-router-dom";
 
 export const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
@@ -44,15 +45,30 @@ export function Kpi({ label, value, hint, tone, to, icon: Icon }) {
   return to ? <Link to={to} className="card kpi p-4 block hover:border-[var(--accent-blue)]">{body}</Link> : <div className="card kpi p-4">{body}</div>;
 }
 
+// "How this is calculated" for the one security score (backend/services/governance/securityScore.js).
+export function ScoreInfo({ score }) {
+  if (!score) return null;
+  const per = (score.perProject || []).filter((p) => p.value !== null);
+  return <details className="score-info text-xs mt-1" data-score-info>
+    <summary className="cursor-pointer text-[var(--accent-blue)] inline-flex items-center gap-1"><Info size={12} aria-hidden />How this is calculated</summary>
+    <div className="mt-2 space-y-1 text-[var(--text-secondary)]">
+      <p>Each scanned project starts at 100: minus 25 per open Critical, 10 per High, 2 per Medium (at most 20) and 0.5 per Low (at most 5). The score is the average over scanned projects.</p>
+      <p>A project without Critical or High findings scores at least 75. Resolved and false-positive findings do not count.</p>
+      <p>Coverage: {score.assessedSlots}/{score.totalSlots} scanner results complete{score.partialCoverage ? " (partial: missing scans are not scored, not counted as clean)" : ""}.</p>
+      {per.length > 1 ? <p>Projects: {per.map((p) => p.value).join(", ")}.</p> : null}
+    </div>
+  </details>;
+}
+
 export function KpiGrid({ children }) {
   return <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">{children}</div>;
 }
 
 // value: 0..100 or null ("Not assessed"). label is shown on the left, the percentage on the right.
-export function PercentBar({ label, value, tone = "info", detail }) {
+export function PercentBar({ label, value, tone = "info", detail, emptyText = "Not assessed" }) {
   const v = value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Math.max(0, Math.min(100, Number(value)));
   return <div className="space-y-1" data-percent={v ?? "none"}>
-    <div className="flex justify-between gap-3 text-sm"><span className="truncate">{label}</span><span className="tabular-nums text-[var(--text-secondary)] shrink-0">{v === null ? "Not assessed" : `${Math.round(v * 10) / 10}%`}</span></div>
+    <div className="flex justify-between gap-3 text-sm"><span className="truncate">{label}</span><span className="tabular-nums text-[var(--text-secondary)] shrink-0">{v === null ? emptyText : `${Math.round(v * 10) / 10}%`}</span></div>
     <div className="bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={v ?? undefined}><div className={`bar-fill fill-${tone}`} style={{ width: `${v ?? 0}%` }} /></div>
     {detail ? <p className="text-xs text-[var(--text-tertiary)]">{detail}</p> : null}
   </div>;
@@ -175,3 +191,14 @@ export function plain(code) {
   return s ? s[0].toUpperCase() + s.slice(1) : "";
 }
 export const errorText = (e, fallback) => e?.response?.data?.error || fallback;
+
+// One failing panel shows an error card instead of blanking the whole page.
+export class PanelBoundary extends Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { /* nothing is sent anywhere; the card below is the report */ }
+  render() {
+    if (this.state.failed) return <div role="alert" className="card p-4 text-sm">{this.props.label || "This panel"} could not be displayed with the data the server returned. Reload the page; if it persists, the panel's API answer is incomplete.</div>;
+    return this.props.children;
+  }
+}
