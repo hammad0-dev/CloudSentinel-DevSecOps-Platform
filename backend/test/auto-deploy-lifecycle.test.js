@@ -2,14 +2,15 @@
 // End to end with mocks (item 7): the whole state machine, every email checked for secrets, and flag off = master.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { setup, settle, fakeEngine, fakeKube } = require('./auto-deploy-fixture');
+const { setup, settle, fakeEngine, fakeKube, LIVE_URL } = require('./auto-deploy-fixture');
 const P = require('../services/promoteStage');
 
 const FORBIDDEN = [
   /(?<![0-9])[0-9]{12}(?![0-9])/, /arn:aws/i, /amazonaws\.com/i, /\bAKIA[A-Z0-9]{16}\b/, /\beyJ[A-Za-z0-9_-]{8,}\./,
   /ghp_[A-Za-z0-9]+/, /github_token/i, /unit-test-secret/, /SMTP_PASS|smtp-password-value/, /password\s*[:=]\s*(?!<redacted>)\S/i,
 ];
-const clean = (m, label) => { for (const re of FORBIDDEN) for (const part of ['subject', 'text', 'html']) assert.doesNotMatch(m[part], re, `${label}: ${part} matches ${re}`); };
+// The project's own live load-balancer URL is the one AWS host name that is allowed (validated, no account ID).
+const clean = (m, label) => { for (const re of FORBIDDEN) for (const part of ['subject', 'text', 'html']) assert.doesNotMatch(m[part].split(LIVE_URL).join('<live-url>'), re, `${label}: ${part} matches ${re}`); };
 
 test('full lifecycle: confirm -> plan -> checks -> apply -> promote -> warning -> TTL destroy; every email is clean', async () => {
   const f = setup({ env: { SMTP_PASS: 'smtp-password-value' } });
@@ -50,7 +51,7 @@ test('flag off: the pipeline Promote entry point keeps the master auto_after_gat
   const args = engine => ({ pool, projectId: 29, executionId: 126, userId: 3, stagesCompleted: ['SAST', 'Dependency', 'IaC', 'Deploy', 'DAST'],
     deployResult: { localImageId: 'sha256:' + 'e'.repeat(64), sourceCommit: 'c'.repeat(40) },
     deps: { engine, config: { problems: [], context: 'x', registry: 'r', healthPath: '/', rolloutTimeoutSeconds: 60 }, kube: { reachable: async () => false }, registry: {}, audit: async () => {} } });
-  delete process.env.AUTO_DEPLOY_ENABLED;
+  process.env.AUTO_DEPLOY_ENABLED = 'false';
   const offEngine = fakeEngine({ gate: { enabled: false, reasons: ['INFRA_APPLY_ENABLED is not true'] } });
   const off = await P.runForPipeline(args(offEngine));
   assert.equal(off.status, 'NEEDS_REVIEW'); assert.match(off.reason, /automatic approval blocked: INFRA_APPLY_ENABLED is not true/);
@@ -58,6 +59,10 @@ test('flag off: the pipeline Promote entry point keeps the master auto_after_gat
   process.env.AUTO_DEPLOY_ENABLED = 'true';
   const onEngine = fakeEngine();
   const on = await P.runForPipeline(args(onEngine));
-  assert.equal(on.status, 'APPROVAL_REQUIRED');
-  assert.equal(onEngine.calls.length, 0, 'flag on: waits for the owner, plans nothing');
+  assert.equal(on.status, 'SKIPPED'); assert.equal(on.reason, 'shared EKS environment not running', 'cluster unreachable: skipped, never failed');
+  assert.equal(onEngine.calls.length, 0, 'flag on: plans nothing');
+  delete process.env.AUTO_DEPLOY_ENABLED; // default = on
+  const defEngine = fakeEngine();
+  const def = await P.runForPipeline({ ...args(defEngine), deps: { ...args(defEngine).deps, kube: { reachable: async () => true } } });
+  assert.equal(def.status, 'APPROVAL_REQUIRED', 'on by default: waits for the owner'); assert.equal(defEngine.calls.length, 0);
 });

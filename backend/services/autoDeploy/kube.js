@@ -16,6 +16,20 @@ const namespaceFor = projectId => {
 };
 const NS = /^cloudsentinel-p-[1-9][0-9]*$/;
 
+// http://<load-balancer host>[:port] from Service objects (first LoadBalancer Service that has an ingress).
+const HOST = /^(?=.{4,253}$)[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)+$/;
+function liveUrlFrom(items) {
+  for (const svc of items || []) {
+    if (svc?.spec?.type !== 'LoadBalancer') continue;
+    const ing = (svc.status?.loadBalancer?.ingress || [])[0] || {};
+    const host = String(ing.hostname || ing.ip || '').toLowerCase();
+    if (!HOST.test(host)) continue;
+    const port = Number(svc.spec.ports?.[0]?.port);
+    return `http://${host}${Number.isInteger(port) && port > 0 && port !== 80 ? `:${port}` : ''}`;
+  }
+  return null;
+}
+
 function kubeDestroyAdapter({ context, run = exec, kubectl = process.env.PROMOTE_KUBECTL_BIN || 'kubectl', timeoutSeconds = 600 } = {}) {
   const k = (args, timeout = 60000) => {
     if (!/^[A-Za-z0-9._@:-]{1,100}$/.test(context || '')) return Promise.resolve({ code: 1, stdout: '', stderr: 'kube context not configured' });
@@ -34,6 +48,15 @@ function kubeDestroyAdapter({ context, run = exec, kubectl = process.env.PROMOTE
       if (left.code !== 0 && !/NotFound|not found/i.test(left.stderr)) throw Object.assign(new Error('could not confirm that the load balancer is gone'), { safe: true });
       if (left.stdout.trim()) throw Object.assign(new Error('a project Service still exists; its load balancer is not gone'), { safe: true });
     },
+    // Public URL of the project's LoadBalancer Service, or null while AWS is still provisioning it. Read only.
+    async liveUrl(ns) {
+      guard(ns);
+      const r = await k(['-n', ns, 'get', 'service', '-o', 'json', '--request-timeout=20s'], 30000);
+      if (r.code !== 0) return null;
+      let items = [];
+      try { items = JSON.parse(r.stdout).items || []; } catch { return null; }
+      return liveUrlFrom(items);
+    },
     async removeNamespace(ns) {
       guard(ns);
       const d = await k(['delete', 'namespace', ns, '--wait=true', `--timeout=${timeoutSeconds}s`, '--ignore-not-found'], (timeoutSeconds + 30) * 1000);
@@ -42,4 +65,4 @@ function kubeDestroyAdapter({ context, run = exec, kubectl = process.env.PROMOTE
   };
 }
 
-module.exports = { kubeDestroyAdapter, namespaceFor, NS };
+module.exports = { kubeDestroyAdapter, namespaceFor, NS, liveUrlFrom };

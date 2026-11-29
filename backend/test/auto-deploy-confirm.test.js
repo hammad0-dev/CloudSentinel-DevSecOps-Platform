@@ -58,8 +58,8 @@ test('settings, operator gate, cost cap and ownership are checked before anythin
   await assert.rejects(manual.service.confirm(await manual.project(29), 3, {}), /auto_after_gates/);
   const killed = setup({ engine: fakeEngine({ gate: { enabled: false, reasons: ['Kill switch file present'] } }) });
   await assert.rejects(killed.service.confirm(await killed.project(29), 3, {}), /disabled by the operator \(Kill switch file present\)/);
-  const noCap = setup({ env: { INFRA_MAX_HOURLY_COST: '' } });
-  await assert.rejects(noCap.service.confirm(await noCap.project(29), 3, {}), /INFRA_MAX_HOURLY_COST is not set/);
+  const noCap = setup({ env: { INFRA_MAX_HOURLY_COST: 'abc' } });
+  await assert.rejects(noCap.service.confirm(await noCap.project(29), 3, {}), /INFRA_MAX_HOURLY_COST is invalid/);
   const f = setup();
   await assert.rejects(f.service.confirm(await f.project(29), 4, {}), status(404), 'only the owner confirms');
   for (const x of [manual, killed, noCap, f]) assert.equal(x.engine.calls.length, 0);
@@ -131,9 +131,13 @@ test('Promote stage: with auto deploy on and no infrastructure it waits for the 
   const engine = fakeEngine();
   const cfg = { problems: [], context: 'eks-test', registry: 'r', healthPath: '/', rolloutTimeoutSeconds: 60 };
   const base = { project: { id: 29, user_id: 3 }, executionId: 126, settings: { target: 'eks', approval: 'auto_after_gates' }, stagesCompleted: ['SAST', 'Dependency', 'IaC', 'Deploy', 'DAST'], image: { localImageId: IMAGE, sourceCommit: 'c'.repeat(40) } };
-  const deps = { engine, config: cfg, kube: {}, registry: {}, audit: async () => {}, required: ['SAST', 'Dependency', 'IaC', 'Deploy', 'DAST'] };
+  const deps = { engine, config: cfg, kube: { reachable: async () => true }, registry: {}, audit: async () => {}, required: ['SAST', 'Dependency', 'IaC', 'Deploy', 'DAST'] };
   const on = await P.promote({ ...base, autoDeploy: true }, deps);
-  assert.equal(on.status, 'APPROVAL_REQUIRED'); assert.match(on.reason, /owner must confirm the architecture/);
+  assert.equal(on.status, 'APPROVAL_REQUIRED'); assert.match(on.reason, /owner must confirm the architecture once/);
+  const confirmed = await P.promote({ ...base, autoDeploy: { confirmed: true } }, deps);
+  assert.equal(confirmed.status, 'SKIPPED'); assert.match(confirmed.reason, /confirmed earlier, so the project infrastructure is created automatically/);
+  const down = await P.promote({ ...base, autoDeploy: { confirmed: true } }, { ...deps, kube: { reachable: async () => false } });
+  assert.equal(down.status, 'SKIPPED'); assert.equal(down.reason, 'shared EKS environment not running');
   assert.equal(engine.calls.length, 0, 'no analyze/plan/approve/apply by the stage');
   const off = await P.promote({ ...base, autoDeploy: false }, { ...deps, kube: { reachable: async () => false } });
   assert.notEqual(off.reason, on.reason, 'flag off takes the existing auto_after_gates path');

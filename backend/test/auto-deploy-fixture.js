@@ -61,11 +61,14 @@ function fakeEngine({ failPlan = null, failApply = false, failDestroy = false, g
   };
 }
 
-function fakeKube({ failServices = false, reachable = true } = {}) {
+const LIVE_URL = 'http://k8s-cloudsen-app-0a1b2c3d4e.elb.ap-south-1.amazonaws.com';
+function fakeKube({ failServices = false, reachable = true, liveUrl = LIVE_URL, liveAfter = 0 } = {}) {
   const calls = [];
+  let asked = 0;
   return {
     calls,
     async reachable() { return reachable; },
+    async liveUrl(ns) { calls.push(['liveUrl', ns]); asked += 1; return asked > liveAfter ? liveUrl : null; },
     async removeServices(ns) { calls.push(['removeServices', ns]); if (failServices) throw Object.assign(new Error('a project Service still exists; its load balancer is not gone'), { safe: true }); },
     async removeNamespace(ns) { calls.push(['removeNamespace', ns]); },
   };
@@ -76,7 +79,7 @@ const sentTo = (transport, address) => transport.sent.filter(m => m.to === addre
 function setup({ env = {}, engine = fakeEngine(), kube = fakeKube(), executions, imagePresent = true, projects } = {}) {
   let t = Date.parse('2026-11-29T00:00:00Z');
   const clock = { now: () => t, advance: ms => { t += ms; } };
-  const cfg = config({ AUTO_DEPLOY_ENABLED: 'true', INFRA_MAX_HOURLY_COST: '0.5', ADMIN_EMAIL: 'admin@example.org', PROMOTE_KUBE_CONTEXT: 'eks-test', ...env });
+  const cfg = config({ AUTO_DEPLOY_ENABLED: 'true', INFRA_MAX_HOURLY_COST: '0.5', INFRA_AUTO_DESTROY_HOURS: '4', PROMOTE_AWS_ACCOUNT: '123456789012', ADMIN_EMAIL: 'admin@example.org', PROMOTE_KUBE_CONTEXT: 'eks-test', ...env });
   const store = new MemoryStore({
     now: clock.now,
     projects: projects || [{ id: 29, user_id: 3, name: 'demo', repo_url: 'https://github.com/o/r', github_token: 'ghp_SECRETSECRETSECRETSECRETSECRET1234', promote_target: 'eks', promote_approval: 'auto_after_gates' },
@@ -89,18 +92,23 @@ function setup({ env = {}, engine = fakeEngine(), kube = fakeKube(), executions,
   // A new instance over the same database, engine state and cluster = a backend restart.
   const make = () => {
     const s = new AutoDeploy({
-      config: cfg, store, engine, kube, now: clock.now, log: { error() {} },
+      config: cfg, store, engine, kube, now: clock.now, log: { error() {} }, sleep: async ms => clock.advance(ms),
       mailer: new Mailer({ config: cfg, store, transport, now: clock.now }),
       links: new Links({ store, key: linkKey({ JWT_SECRET: 'unit-test-secret-0123456789abcdef' }), now: clock.now }),
       images: { localId: async ref => (imagePresent && ref ? IMAGE : null) },
       promote: async ({ project, run, localImageId }) => { promotes.push({ projectId: project.id, executionId: run.id, localImageId }); return { status: 'PROMOTED' }; },
-      background: fn => { s.lastJob = fn(); },
+      background: fn => { const p = fn(); s.jobs.push(p); s.lastJob = p; },
     });
+    s.jobs = [];
     return s;
   };
   return { service: make(), restart: make, store, engine, kube, transport, clock, promotes, cfg, project: id => store.projectById(id) };
 }
 // Wait for the background deployment started by confirm().
-async function settle(service, projectId = 29) { const job = service.inFlight.get(projectId); if (job) await job.promise.catch(() => {}); if (service.lastJob) await service.lastJob.catch(() => {}); }
+// Wait for the background deployment started by confirm() and for every job it started (live-URL watch).
+async function settle(service, projectId = 29) {
+  const job = service.inFlight.get(projectId); if (job) await job.promise.catch(() => {});
+  for (let i = 0; i < service.jobs.length; i++) await service.jobs[i].catch(() => {});
+}
 
-module.exports = { setup, settle, fakeEngine, fakeKube, sentTo, HASH, DESTROY_HASH, COMMIT, IMAGE, PASSED_STAGES, SUMMARY, CLASSIFICATION };
+module.exports = { setup, settle, fakeEngine, fakeKube, sentTo, LIVE_URL, HASH, DESTROY_HASH, COMMIT, IMAGE, PASSED_STAGES, SUMMARY, CLASSIFICATION };

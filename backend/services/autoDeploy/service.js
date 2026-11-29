@@ -5,14 +5,18 @@
 // (services/eksWorkloadEngine.js): every engine gate still applies (INFRA_APPLY_ENABLED, kill switch, protected
 // projects, allowlist, single-use hash approval, account/region), and the shared cluster is never created here.
 //
-//   pipeline run passes every gate -> email (a) "confirm your architecture"
+//   pipeline run passes every gate -> email (c) pipeline status, and
+//     - architecture never confirmed for this project -> email (a) "confirm your architecture"
+//     - confirmed before (same architecture) and no deployment -> automatic deployment (no click), as below
+//     - architecture changed since the confirmation -> email (a) again; nothing is deployed until confirmed
 //   owner confirms (Cloud page or emailed link) -> checks (gates of the LATEST run, settings, operator gate, cost cap,
 //   limits) -> engine analyze + confirm + plan -> cost cap on the plan -> system approval of the plan hash (audit.jsonl)
 //   -> email (b) -> engine apply -> ACTIVE (auto-destroy timer) -> promote the latest passing run's image if it is
-//   still present locally, otherwise the next passing run promotes it.
-const { templates } = require('./emails');
+//   still present locally, otherwise the next passing run promotes it -> live load-balancer URL stored -> email
+//   "deployment ready" with the URL.
+const { templates, outcomeOf } = require('./emails');
 const { estimate, withinCap } = require('./cost');
-const { requiredStages } = require('../promoteStage');
+const { requiredStages, SUCCESS } = require('../promoteStage');
 const { namespaceFor } = require('./kube');
 
 const fail = (message, status = 409) => Object.assign(new Error(message), { safe: true, status });
@@ -20,6 +24,9 @@ const OPEN = ['DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROY_FAILED'];
 // Engine states in which a fresh analysis cannot discard anything (no plan awaiting approval, no infrastructure).
 const ANALYZABLE = ['NOT_STARTED', 'ANALYZED', 'CONFIRMED', 'MANUAL_REVIEW', 'STATIC_SITE', 'DESTROYED', undefined];
 const principalFor = ownerId => `auto-deploy:user-${ownerId}`;
+// Identity of a detected architecture: a change in it (tiers, components, database) needs a new confirmation.
+const architectureKey = c => `${c?.architecture || 'unknown'}|${(c?.components || []).map(x => x.name).sort().join(',')}|${c?.database || 'none'}`.slice(0, 300);
+const LIVE_URL = /^http:\/\/[a-z0-9.-]{4,253}(:[0-9]{1,5})?$/;
 const stagesOf = execution => String(execution?.stages_completed || '').split(',').map(s => s.trim()).filter(Boolean);
 
 // A run passed every gate when it COMPLETED and every required stage (SAST, Dependency, IaC, Deploy incl. the image
@@ -36,7 +43,7 @@ class AutoDeploy {
   // deps: { config, store, engine, mailer, links, kube, promote({project, run, localImageId}), images: {localId(ref)},
   //         now, log, background(fn) }
   constructor(deps) {
-    Object.assign(this, { now: () => Date.now(), log: console, background: fn => { fn().catch(e => this.log.error?.(`[auto-deploy] ${e.safe ? e.message : 'unexpected error'}`)); } }, deps);
+    Object.assign(this, { now: () => Date.now(), sleep: ms => new Promise(r => setTimeout(r, ms)), log: console, background: fn => { fn().catch(e => this.log.error?.(`[auto-deploy] ${e.safe ? e.message : 'unexpected error'}`)); } }, deps);
     this.cfg = deps.config;
     this.inFlight = new Map(); // projectId -> { kind: 'deploy' | 'destroy', promise }: one operation per project
   }
@@ -58,57 +65,107 @@ class AutoDeploy {
   // ---- status for the Cloud page ------------------------------------------------------------------------------
   async status(project) {
     this.assertEnabled();
-    const [execution, deployment] = await Promise.all([this.store.latestExecution(project.id), this.store.currentDeployment(project.id)]);
+    const [execution, deployment, standing] = await Promise.all([this.store.latestExecution(project.id), this.store.currentDeployment(project.id), this.store.confirmation(project.id).catch(() => null)]);
     const gate = gateResult(execution);
     const operator = this.engine.gate();
     return {
       enabled: true, autoMode: this.autoMode(project),
       latestRun: execution ? { id: execution.id, status: execution.status, gatesPassed: gate.passed, reason: gate.passed ? null : gate.reason } : null,
-      operatorReady: operator.enabled, costCapSet: this.cfg.maxHourlyCost !== null, ttlHours: this.cfg.ttlHours,
-      deployment: deployment && { id: deployment.id, status: deployment.status, architecture: deployment.architecture, estimatedHourlyCost: deployment.estimated_hourly_cost === null ? null : Number(deployment.estimated_hourly_cost), confirmedAt: deployment.confirmed_at, appliedAt: deployment.applied_at, expiresAt: deployment.expires_at, destroyedAt: deployment.destroyed_at, error: deployment.last_error },
+      operatorReady: operator.enabled, costCapSet: this.cfg.maxHourlyCost !== null, maxHourlyCost: this.cfg.maxHourlyCost, ttlHours: this.cfg.ttlHours,
+      confirmation: standing && { architecture: standing.architecture, confirmedAt: standing.confirmed_at },
+      deployment: deployment && { id: deployment.id, status: deployment.status, architecture: deployment.architecture, estimatedHourlyCost: deployment.estimated_hourly_cost === null ? null : Number(deployment.estimated_hourly_cost), confirmedAt: deployment.confirmed_at, appliedAt: deployment.applied_at, expiresAt: deployment.expires_at, destroyedAt: deployment.destroyed_at, error: deployment.last_error, liveUrl: deployment.live_url || null },
     };
   }
 
-  // ---- (a) after every pipeline run of an auto-mode project ----------------------------------------------------
+  // ---- after every pipeline run: (c) to the owner; then (a), or the automatic deployment, for auto-mode projects ---
   async onPipelineFinished({ projectId, executionId }) {
     if (!this.enabled()) return null;
     const project = await this.store.projectById(projectId);
-    if (!project || !this.autoMode(project)) return null;
+    if (!project) return null;
     const execution = await this.store.executionById(executionId);
     if (!execution || execution.project_id !== projectId) return null;
     const gate = gateResult(execution);
-    const deployment = await this.store.currentDeployment(projectId);
-    // (c) pipeline and deployment status
+    const current = await this.store.currentDeployment(projectId);
+    const open = current && OPEN.includes(current.status) ? current : null;
     const promote = execution.promote_result && typeof execution.promote_result === 'object' ? execution.promote_result : null;
-    await this.notifyOwner(project, 'pipeline-status', `pipeline:${executionId}`, templates.pipelineStatus({
-      project, executionId, status: execution.status, stages: this.stageRows(execution),
-      blockedReason: gate.passed ? null : gate.reason, deployment: promote ? `${promote.status}${promote.reason ? ` (${promote.reason})` : ''}` : (deployment ? deployment.status : null),
-      reportLink: this.link(`/projects/${projectId}/executions/${executionId}/report`),
-    }));
-    if (!gate.passed || (deployment && OPEN.includes(deployment.status))) return { notified: 'status' };
-    return this.requestConfirmation(project, execution);
+    let next = { notified: 'status' };
+    if (this.autoMode(project) && gate.passed) {
+      if (open) {
+        // This run's Promote stage rolled the new image out to the running deployment: record the live URL.
+        if (open.status === 'ACTIVE' && promote && SUCCESS.has(promote.status)) this.background(() => this.watchLiveUrl(project, open.id));
+      } else {
+        next = await this.afterPassingRun(project, execution).catch(e => ({ notified: 'status', skipped: e.safe ? e.message : 'unexpected error' }));
+      }
+    }
+    const deploymentLine = next.started ? 'automatic deployment started (architecture confirmed earlier); you get an email with the live URL when it is ready'
+      : next.notified === 'confirm' ? 'waiting for you to confirm the architecture (see the separate email)'
+      : next.skipped ? `not deployed: ${next.skipped}`
+      : promote ? `${promote.status}${promote.reason ? ` (${promote.reason})` : ''}` : (open ? open.status : null);
+    await this.notifyOwner(project, 'pipeline-status', `pipeline:${executionId}`, {
+      ...templates.pipelineStatus({
+        project, executionId, status: execution.status, outcome: outcomeOf(execution.status, execution.failure_reason), stages: this.stageRows(execution, promote),
+        blockedReason: gate.passed ? null : gate.reason, deployment: deploymentLine, liveUrl: this.safeLiveUrl(open?.live_url),
+        reportLink: this.link(`/projects/${projectId}/executions/${executionId}/report`),
+      }),
+      keep: [this.safeLiveUrl(open?.live_url)].filter(Boolean),
+    });
+    return next;
   }
-  stageRows(execution) {
+  stageRows(execution, promote = null) {
     const done = stagesOf(execution);
     const rows = requiredStages().map(stage => ({ stage, result: done.includes(stage) ? 'PASSED' : execution.status === 'COMPLETED' ? 'NOT RUN' : 'NOT PASSED' }));
-    if (done.includes('Promote')) rows.push({ stage: 'Promote', result: execution.status === 'COMPLETED' ? 'PASSED' : 'FAILED' });
+    if (promote?.status) rows.push({ stage: 'Promote', result: `${promote.status}${promote.reason ? ` (${String(promote.reason).slice(0, 160)})` : ''}` });
+    else if (done.includes('Promote')) rows.push({ stage: 'Promote', result: execution.status === 'COMPLETED' ? 'PASSED' : 'FAILED' });
     return rows;
+  }
+
+  // A run of an auto-mode project passed every gate and no deployment is open.
+  async afterPassingRun(project, execution) {
+    const standing = await this.store.confirmation(project.id).catch(() => null);
+    if (!standing) return this.requestConfirmation(project, execution);
+    const blocked = await this.blocker(project);
+    if (blocked) return { notified: 'status', skipped: blocked };
+    if (!(await this.kube.reachable().catch(() => false))) return { notified: 'status', skipped: 'shared EKS environment not running' };
+    const data = await this.engine.analyze(project, principalFor(project.user_id));
+    if (data.classification?.result !== 'CONTAINER') return { notified: 'status', skipped: 'the repository needs a manual architecture review' };
+    if (architectureKey(data.classification) !== standing.architecture_key) return this.requestConfirmation(project, execution, { data, changedFrom: standing.architecture });
+    const r = await this.startDeployment(project, { data, architecture: standing.architecture, executionId: execution.id, via: 'standing-confirmation', userId: project.user_id, automatic: true });
+    return { notified: 'status', started: true, deploymentId: r.deploymentId };
   }
 
   // Sends (a) once per analysed commit + architecture. Analyze reads the repository only (no cloud call); it is not
   // run while the engine holds a plan or infrastructure (so an administrator's manual plan is never overwritten).
-  async requestConfirmation(project, execution) {
-    const current = await this.engine.get(project.id);
-    if (!ANALYZABLE.includes(current.status)) return { notified: 'status', skipped: `engine is ${current.status}` };
-    const data = await this.engine.analyze(project, principalFor(project.user_id));
+  async requestConfirmation(project, execution, { data: analysed = null, changedFrom = null } = {}) {
+    let data = analysed;
+    if (!data) {
+      const current = await this.engine.get(project.id);
+      if (!ANALYZABLE.includes(current.status)) return { notified: 'status', skipped: `engine is ${current.status}` };
+      data = await this.engine.analyze(project, principalFor(project.user_id));
+    }
     if (data.classification?.result !== 'CONTAINER') return { notified: 'status', skipped: 'not a container project' };
     const architecture = data.classification.architecture;
     const { token } = await this.links.issue({ userId: project.user_id, projectId: project.id, action: 'confirm', binding: `${data.commit}:${architecture}` });
     const est = estimate({ classification: data.classification });
     await this.notifyOwner(project, 'confirm', `confirm:${project.id}:${data.commit}:${architecture}`, templates.confirmArchitecture({
-      project, architecture, components: (data.classification.components || []).map(c => c.name), estimate: est.perHour, ttlHours: this.cfg.ttlHours, link: this.cloudUrl(project.id, token),
+      project, architecture, components: (data.classification.components || []).map(c => c.name), estimate: est.perHour, ttlHours: this.cfg.ttlHours, link: this.cloudUrl(project.id, token), changedFrom,
     }));
     return { notified: 'confirm', executionId: execution.id };
+  }
+
+  // Why no deployment can start for this project right now (null = nothing blocks it). Shared by confirm() and the
+  // automatic start, so both apply exactly the same checks.
+  async blocker(project) {
+    const operator = this.engine.gate();
+    if (!operator.enabled) return `Automatic deployment is disabled by the operator (${operator.reasons.join('; ')})`;
+    const cap = withinCap({ perHour: 0, unknown: [] }, this.cfg.maxHourlyCost);
+    if (!cap.ok) return cap.reason;
+    if (this.inFlight.has(project.id)) return 'An operation for this project is already running';
+    const open = await this.store.currentDeployment(project.id);
+    if (open && OPEN.includes(open.status)) return `This project already has a deployment (${open.status}); destroy it first`;
+    // Never overwrite a plan or infrastructure that the administrator manages through the manual path.
+    const engineState = (await this.engine.get(project.id)).status;
+    if (!ANALYZABLE.includes(engineState)) return `The project infrastructure is ${engineState} (managed manually); auto deploy is available again once it is destroyed`;
+    return null;
   }
 
   // ---- owner confirms (button: no token; emailed link: token) -------------------------------------------------
@@ -119,65 +176,66 @@ class AutoDeploy {
     const execution = await this.store.latestExecution(project.id);
     const gate = gateResult(execution);
     if (!gate.passed) throw fail(`Cannot confirm: ${gate.reason}. Fix the findings and run the pipeline again.`);
-    const operator = this.engine.gate();
-    if (!operator.enabled) throw fail(`Automatic deployment is disabled by the operator (${operator.reasons.join('; ')})`);
-    const cap = withinCap({ perHour: 0, unknown: [] }, this.cfg.maxHourlyCost);
-    if (!cap.ok) throw fail(cap.reason);
-    if (this.inFlight.has(project.id)) throw fail('An operation for this project is already running');
-    const open = await this.store.currentDeployment(project.id);
-    if (open && OPEN.includes(open.status)) throw fail(`This project already has a deployment (${open.status}); destroy it first`);
-
-    const principal = principalFor(project.user_id);
-    // Never overwrite a plan or infrastructure that the administrator manages through the manual path.
-    const engineState = (await this.engine.get(project.id)).status;
-    if (!ANALYZABLE.includes(engineState)) throw fail(`The project infrastructure is ${engineState} (managed manually); auto deploy is available again once it is destroyed`);
-    let data = await this.engine.analyze(project, principal);
+    const blocked = await this.blocker(project);
+    if (blocked) throw fail(blocked);
+    const data = await this.engine.analyze(project, principalFor(project.user_id));
     if (data.classification?.result !== 'CONTAINER') throw fail('This repository needs a manual architecture review; auto deploy supports container projects only');
-    const architecture = chosen || data.classification.architecture;
+    return this.startDeployment(project, { data, architecture: chosen || data.classification.architecture, executionId: gate.executionId, via: token ? 'email-link' : 'cloud-page', userId, token });
+  }
+
+  // engine confirm -> (owner confirmations: remember it for later runs) -> deployment row (limits) -> deploy job
+  async startDeployment(project, { data, architecture, executionId, via, userId, token = null, automatic = false }) {
+    const principal = principalFor(project.user_id);
     if (token) await this.links.consume(token, userId, { action: 'confirm', projectId: project.id, currentBinding: `${data.commit}:${architecture}` });
-    data = await this.engine.confirm(project, principal, { architecture });
-    if (data.status !== 'CONFIRMED') throw fail(`The architecture needs a manual review (${data.status})`);
+    const key = architectureKey(data.classification);
+    const confirmed = await this.engine.confirm(project, principal, { architecture });
+    if (confirmed.status !== 'CONFIRMED') throw fail(`The architecture needs a manual review (${confirmed.status})`);
+    if (!automatic) {
+      await this.store.saveConfirmation({ projectId: project.id, userId: project.user_id, architecture, architectureKey: key })
+        .catch(() => this.log.error?.('[auto-deploy] could not store the architecture confirmation (is migration 028 applied?)'));
+    }
     const created = await this.store.createDeployment({
-      projectId: project.id, userId: project.user_id, architecture, sourceExecutionId: gate.executionId,
+      projectId: project.id, userId: project.user_id, architecture, sourceExecutionId: executionId,
       expiresAt: new Date(this.now() + this.cfg.ttlHours * 3600 * 1000).toISOString(), maxActive: this.cfg.maxActive, maxPerUser: this.cfg.maxPerUser,
     });
     if (!created.ok) throw fail(created.reason);
-    await this.audit(project.id, { action: 'auto-confirm', userId, architecture, executionId: gate.executionId, via: token ? 'email-link' : 'cloud-page' });
-    const job = this.deploy(project, created.deployment, gate.executionId).finally(() => this.inFlight.delete(project.id));
+    await this.audit(project.id, { action: 'auto-confirm', userId, architecture, executionId, via });
+    const job = this.deploy(project, created.deployment, executionId, { automatic }).finally(() => this.inFlight.delete(project.id));
     this.inFlight.set(project.id, { kind: 'deploy', promise: job });
     this.background(() => job);
     return { status: 'DEPLOYING', deploymentId: created.deployment.id };
   }
 
   // plan -> cost cap -> system approval -> apply -> promote
-  async deploy(project, deployment, executionId) {
+  async deploy(project, deployment, executionId, { automatic = false } = {}) {
     const principal = principalFor(project.user_id), id = deployment.id;
     let data;
     try { data = await this.engine.plan(project, principal); }
-    catch (e) { return this.refuse(project, id, e.safe ? e.message : 'planning failed; nothing applied'); }
+    catch (e) { return this.refuse(project, id, e.safe ? e.message : 'planning failed; nothing applied', automatic); }
     const est = estimate({ summary: data.plan.summary, classification: data.classification });
     const cap = withinCap(est, this.cfg.maxHourlyCost);
     await this.store.updateDeployment(id, { plan_hash: data.plan.hash, estimated_hourly_cost: est.perHour });
-    if (!cap.ok) return this.refuse(project, id, cap.reason);
+    if (!cap.ok) return this.refuse(project, id, cap.reason, automatic);
     const reason = 'owner confirmed architecture + gates passed';
     await this.audit(project.id, { action: 'auto-approve', userId: project.user_id, planHash: data.plan.hash, reason, executionId, estimatedHourlyCost: est.perHour, resources: data.plan.summary.length });
     try { await this.engine.approve(project, principal, { hash: data.plan.hash, approvedBy: `owner confirmed architecture and gates passed (execution ${executionId})` }); }
-    catch (e) { return this.refuse(project, id, e.safe ? e.message : 'approval failed; nothing applied'); }
+    catch (e) { return this.refuse(project, id, e.safe ? e.message : 'approval failed; nothing applied', automatic); }
     const { token } = await this.links.issue({ userId: project.user_id, projectId: project.id, action: 'destroy', binding: `plan:${data.plan.hash}` });
     const fresh = await this.store.deploymentById(id);
-    await this.notifyOwner(project, 'started', `started:${id}`, templates.deploymentStarted({ project, expiresAt: fresh.expires_at, destroyLink: this.cloudUrl(project.id, token), cloudUrl: this.cloudUrl(project.id), estimate: est.perHour }));
+    await this.notifyOwner(project, 'started', `started:${id}`, templates.deploymentStarted({ project, expiresAt: fresh.expires_at, destroyLink: this.cloudUrl(project.id, token), cloudUrl: this.cloudUrl(project.id), estimate: est.perHour, automatic }));
     try { data = await this.engine.apply(project, principal); }
     catch (e) { return this.applyFailed(project, id, e); }
     await this.store.updateDeployment(id, { status: 'ACTIVE', applied_at: new Date(this.now()).toISOString(), last_error: null });
     await this.audit(project.id, { action: 'auto-apply', result: 'APPLIED', planHash: data.applied?.planHash || null });
-    await this.promoteLatest(project, id);
+    const promoted = await this.promoteLatest(project, id);
+    if (promoted && SUCCESS.has(promoted.status)) this.background(() => this.watchLiveUrl(project, id));
     return this.store.deploymentById(id);
   }
 
-  async refuse(project, id, reason) {
+  async refuse(project, id, reason, automatic = false) {
     await this.store.updateDeployment(id, { status: 'REFUSED', last_error: reason.slice(0, 400) });
     await this.audit(project.id, { action: 'auto-deploy-refused', reason: reason.slice(0, 400) });
-    await this.notifyOwner(project, 'refused', `refused:${id}`, templates.deploymentRefused({ project, reason }));
+    await this.notifyOwner(project, 'refused', `refused:${id}`, templates.deploymentRefused({ project, reason, automatic }));
     return this.store.deploymentById(id);
   }
 
@@ -255,7 +313,7 @@ class AutoDeploy {
       const at = new Date(this.now()).toISOString();
       if (open) await this.store.updateDeployment(open.id, { status: 'DESTROYED', destroyed_at: at, last_error: null });
       await this.audit(project.id, { action: 'auto-destroy', result: 'DESTROYED', by, actorId });
-      await this.notifyOwner(project, 'destroyed', `destroyed:${open ? open.id : `p${project.id}-${at}`}`, templates.destroyed({ project, reason: by, at }));
+      await this.notifyOwner(project, 'destroyed', `destroyed:${open ? open.id : `p${project.id}-${at}`}`, templates.destroyed({ project, reason: by, at, standing: this.autoMode(project) && Boolean(await this.store.confirmation(project.id).catch(() => null)) }));
       return { status: 'DESTROYED' };
     } catch (e) {
       const reason = e.safe ? e.message : 'unexpected error';
@@ -325,6 +383,38 @@ class AutoDeploy {
     await this.notifyAdmins('admin-idle', `idle:${idleSince}`, templates.adminIdle({ idleSince, hours: this.cfg.idleAdminHours }));
   }
 
+  // A load-balancer URL that may go into an email and the API: http://host[:port], nothing else, and never one that
+  // contains the AWS account ID.
+  safeLiveUrl(url) {
+    const u = String(url || '').toLowerCase().replace(/\/+$/, '');
+    if (!LIVE_URL.test(u)) return null;
+    if (this.cfg.account && u.includes(this.cfg.account)) return null;
+    return u;
+  }
+
+  // After a successful Promote: wait (up to AUTO_DEPLOY_LIVE_URL_WAIT_SECONDS) until the project's LoadBalancer
+  // Service has an address, store it on the deployment and send the "deployment ready" email once per deployment.
+  async watchLiveUrl(project, id) {
+    const ns = namespaceFor(project.id), deadline = this.now() + this.cfg.liveUrlWaitSeconds * 1000;
+    let url = null, d = null;
+    for (;;) {
+      d = await this.store.deploymentById(id);
+      if (!d || d.status !== 'ACTIVE') return null;
+      url = this.safeLiveUrl(await Promise.resolve().then(() => this.kube.liveUrl(ns)).catch(() => null));
+      if (url || this.now() >= deadline) break;
+      await this.sleep(15000);
+    }
+    if (!url) { await this.audit(project.id, { action: 'auto-live-url', result: 'WAITING', reason: 'the load balancer has no address yet' }); return null; }
+    if (d.live_url !== url) await this.store.updateDeployment(id, { live_url: url });
+    await this.audit(project.id, { action: 'auto-live-url', result: 'READY' });
+    const { token } = await this.links.issue({ userId: project.user_id, projectId: project.id, action: 'destroy', binding: `plan:${d.plan_hash}` });
+    await this.notifyOwner(project, 'ready', `ready:${id}`, {
+      ...templates.deploymentReady({ project, liveUrl: url, expiresAt: d.expires_at, destroyLink: this.cloudUrl(project.id, token), cloudUrl: this.cloudUrl(project.id) }),
+      keep: [url],
+    });
+    return url;
+  }
+
   // Promote the image of the latest run that passed every gate, if that image is still present locally.
   async promoteLatest(project, id) {
     const run = await this.store.latestPassingRun(project.id);
@@ -343,4 +433,4 @@ class AutoDeploy {
   }
 }
 
-module.exports = { AutoDeploy, gateResult, principalFor, OPEN };
+module.exports = { AutoDeploy, gateResult, principalFor, architectureKey, OPEN };

@@ -33,9 +33,9 @@ function estimate({ summary = null, classification = {} } = {}) {
   return { perHour, items, unknown };
 }
 
-// null cap = no cap configured = refuse (an automatic apply must have an explicit ceiling).
+// null cap = invalid INFRA_MAX_HOURLY_COST (config.js) = refuse (an automatic apply must have a valid ceiling).
 function withinCap(est, cap) {
-  if (cap === null || cap === undefined) return { ok: false, reason: 'INFRA_MAX_HOURLY_COST is not set; automatic deployment is refused until an administrator sets a cost cap' };
+  if (cap === null || cap === undefined) return { ok: false, reason: 'INFRA_MAX_HOURLY_COST is invalid; automatic deployment is refused until an administrator sets a valid cost cap' };
   if (est.perHour === null) return { ok: false, reason: `the cost of ${est.unknown.join(', ')} is unknown; automatic deployment refused` };
   if (est.perHour > cap) return { ok: false, reason: `estimated cost USD ${est.perHour.toFixed(3)} per hour is over the cap of USD ${Number(cap).toFixed(3)}` };
   return { ok: true };

@@ -1,7 +1,7 @@
 'use strict';
-// Auto-deploy API (docs/auto-deploy.md). Every route needs a signed-in user; with AUTO_DEPLOY_ENABLED unset/false
-// every route answers 404 and does nothing. Link tokens travel in POST bodies only (never in a URL the backend logs).
-//   GET  /api/auto-deploy/:projectId/status     owner (or admin): eligibility, timer, deployment state
+// Auto-deploy API (docs/auto-deploy.md). Every route needs a signed-in user; with AUTO_DEPLOY_ENABLED=false (it is
+// on by default) every route answers 404 and does nothing. Link tokens travel in POST bodies only (never in a URL the backend logs).
+//   GET  /api/auto-deploy/:projectId/status     owner (or admin): eligibility, timer, deployment state, live URL
 //   POST /api/auto-deploy/:projectId/confirm    owner: confirm the detected architecture -> automatic deployment
 //   POST /api/auto-deploy/:projectId/destroy    owner (own project only) or admin (any project): destroy the deployment
 //   POST /api/auto-deploy/links/describe        {token}: what an emailed link would do (never performs it)

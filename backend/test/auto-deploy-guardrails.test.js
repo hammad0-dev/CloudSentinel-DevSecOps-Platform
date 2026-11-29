@@ -11,7 +11,7 @@ async function deployed(opts) {
   await f.service.confirm(await f.project(29), 3, {});
   await settle(f.service);
   assert.equal((await f.store.currentDeployment(29)).status, 'ACTIVE');
-  f.engine.calls.length = 0;
+  f.engine.calls.length = 0; f.kube.calls.length = 0;
   return f;
 }
 
