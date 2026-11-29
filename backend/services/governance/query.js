@@ -26,6 +26,7 @@ function scope(userId,f) {
  if(f.to)add("g.scanned_at < ((?::date + INTERVAL '1 day') AT TIME ZONE 'UTC')",f.to);
  return {params,where:parts.join(' AND ')};
 }
+const SEVERITY_RANK="CASE b.severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 3 WHEN 'INFO' THEN 4 ELSE 5 END";
 function selection(userId,f) {
  const s=scope(userId,f);const parts=[];
  const add=(sql,value)=>{s.params.push(value);parts.push(sql.replace('?',`$${s.params.length}`));};
@@ -33,13 +34,20 @@ function selection(userId,f) {
  if(f.search)add("(f.title || ' ' || f.identity || ' ' || f.references_json::text) ILIKE ?",`%${f.search.replace(/[\\%_]/g,'\\$&')}%`);
  if(f.mapping==='UNMAPPED')add("NOT EXISTS (SELECT 1 FROM jsonb_array_elements(f.mappings) m WHERE m->>'framework'=?)",`OWASP Top 10:${f.owaspVersion}`);
  else if(f.mapping)add("EXISTS (SELECT 1 FROM jsonb_array_elements(f.mappings) m WHERE m->>'id'=?)",f.mapping);
- const sql=`WITH observed AS (
+ const base=`WITH observed AS (
  SELECT DISTINCT ON (o.finding_id) o.finding_id,g.scan_id,g.source_status,g.details_complete,o.observed_at,g.id AS observation_scan
  FROM governance_observations o JOIN governance_scans g ON g.id=o.governance_scan_id JOIN projects p ON p.id=g.project_id
  WHERE ${s.where} ORDER BY o.finding_id,o.observed_at DESC,o.id DESC)
  SELECT f.*,p.name AS project_name,observed.scan_id,observed.observed_at,observed.details_complete
  FROM governance_findings f JOIN observed ON observed.finding_id=f.id JOIN projects p ON p.id=f.project_id
  WHERE p.user_id=$1 ${parts.length?'AND '+parts.join(' AND '):''}`;
+ // One row per (project, rule / CVE / misconfiguration id, location): the same finding reported by two scanners
+ // (for example a CVE from the dependency and the image scan) counts once. The most severe row represents it and
+ // lists every source in "sources"; duplicate_count says how many raw records were merged. Lists, totals, charts,
+ // compliance mapping and exports all use this one selection, so their counts match.
+ const sql=`SELECT * FROM (SELECT b.*,array_agg(b.source) OVER dup AS sources,COUNT(*) OVER dup AS duplicate_count,
+ row_number() OVER (PARTITION BY b.project_id,b.identity,COALESCE(b.location,'') ORDER BY ${SEVERITY_RANK},(b.status IN ('OPEN','ACCEPTED_RISK')) DESC,b.last_seen DESC,b.id DESC) AS dup_rank
+ FROM (${base}) b WINDOW dup AS (PARTITION BY b.project_id,b.identity,COALESCE(b.location,''))) unique_findings WHERE dup_rank=1`;
  return {sql,params:s.params};
 }
 const ordering={severity:"CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 3 WHEN 'INFO' THEN 4 ELSE 5 END, last_seen DESC,id DESC",newest:'last_seen DESC,id DESC',oldest:'first_seen ASC,id ASC'};

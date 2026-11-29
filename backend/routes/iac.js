@@ -276,22 +276,15 @@ router.get("/:projectId", auth, async (req, res) => {
     );
     const latestScan = scanRes.rows[0] || null;
 
-    const findingsRes = await pool.query(
-      "SELECT id, config_file, misconfig_type, misconfig_id, severity, description, resolution, start_line, created_at FROM iac_findings WHERE project_id = $1 ORDER BY CASE severity WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 WHEN 'LOW' THEN 4 ELSE 5 END, config_file",
-      [projectId]
-    );
-
-    const findings = findingsRes.rows;
-    const summary = {
-      critical: latestScan?.critical ?? 0,
-      high:     latestScan?.high     ?? 0,
-      medium:   latestScan?.medium   ?? 0,
-      low:      latestScan?.low      ?? 0,
-      unknown:  latestScan?.unknown  ?? 0,
-      total:    latestScan?.total_findings ?? 0,
-    };
-
-    return res.json({ latestScan, findings, summary });
+    // Rows of the latest COMPLETED scan only, one per misconfiguration + file + line; totals from those rows.
+    const done = latestScan?.status === "COMPLETED" ? latestScan
+      : (await pool.query("SELECT id, completed_at FROM iac_scans WHERE project_id = $1 AND status = 'COMPLETED' ORDER BY started_at DESC LIMIT 1", [projectId])).rows[0] || null;
+    const findingsRes = done ? await pool.query(
+      "SELECT id, config_file, misconfig_type, misconfig_id, severity, description, resolution, start_line, created_at FROM iac_findings WHERE project_id = $1 AND scan_id = $2 ORDER BY CASE severity WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 WHEN 'LOW' THEN 4 ELSE 5 END, config_file",
+      [projectId, done.id]
+    ) : { rows: [] };
+    const { findings, summary } = require("../services/findingDedup").iacView(findingsRes.rows);
+    return res.json({ latestScan, resultsScanId: done?.id || null, resultsCompletedAt: done?.completed_at || null, findings, summary });
   } catch (error) {
     console.error("[iac] GET error:", error.message || error);
     return res.status(500).json({ error: "Server error. Please try again." });
