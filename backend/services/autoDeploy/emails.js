@@ -22,39 +22,61 @@ function build(subject, paragraphs, links = []) {
     + `${links.map(l => `<p><a href="${esc(l.url)}">${esc(l.label)}</a></p>`).join('')}<p style="color:#666">CloudSentinel (automatic message)</p></div>`;
   return { subject: `CloudSentinel: ${subject}`, text, html };
 }
+// PASSED / BLOCKED (a security gate stopped the run) / FAILED, from the stored pipeline status.
+function outcomeOf(status, failureReason = '') {
+  if (status === 'COMPLETED') return 'PASSED';
+  // the orchestrator's gate messages: "... security vulnerability found in <stage> stage", "SAST security review
+  // required", "Committed secret found", "... gate blocked"; anything else (ERROR, Promote failed, ...) is FAILED.
+  if (/blocked|security vulnerability|security review required|committed secret|policy/i.test(String(failureReason || '')) || /BLOCKED|AWAITING/i.test(String(status || ''))) return 'BLOCKED';
+  return 'FAILED';
+}
 const project = p => `project "${p.name || `#${p.id}`}" (#${p.id})`;
 
 const templates = {
   // (a)
-  confirmArchitecture: ({ project: p, architecture, components = [], estimate, ttlHours, link }) => build(`confirm the architecture of ${project(p)}`, [
+  confirmArchitecture: ({ project: p, architecture, components = [], estimate, ttlHours, link, changedFrom = null }) => build(`confirm the architecture of ${project(p)}`, [
     `The latest pipeline run of ${project(p)} passed every gate, so it can be deployed to the shared EKS cluster.`,
     `Detected architecture: ${architecture}${components.length ? ` (components: ${components.join(', ')})` : ''}.`,
     `Estimated cost while deployed: ${usd(estimate)} (project resources only; the shared cluster is run by the administrator).`,
-    `After you confirm, CloudSentinel plans, checks and applies the infrastructure and deploys the app automatically. It is destroyed automatically ${ttlHours} hours after it starts; you can destroy it earlier at any time.`,
+    ...(changedFrom ? [`The architecture changed since you last confirmed it (was: ${changedFrom}), so it must be confirmed again.`] : []),
+    `After you confirm, CloudSentinel plans, checks and applies the infrastructure, deploys the app and gives it a public load-balancer URL automatically. It is destroyed automatically ${ttlHours} hours after it starts; you can destroy it earlier at any time.`,
+    'You confirm once per project: later pushes that pass every gate are deployed automatically while the architecture stays the same.',
     'Nothing is created until you confirm. The link works once, only while you are signed in, and expires in 24 hours.',
   ], [{ label: 'Review and confirm', url: link }]),
   // (b)
-  deploymentStarted: ({ project: p, expiresAt, destroyLink, cloudUrl, estimate }) => build(`deployment of ${project(p)} started`, [
-    `The architecture of ${project(p)} is confirmed. CloudSentinel is now applying the project infrastructure (container registry, IAM role, log group, secret) and will roll out the app once the image of a passing run is available.`,
+  deploymentStarted: ({ project: p, expiresAt, destroyLink, cloudUrl, estimate, automatic = false }) => build(`deployment of ${project(p)} started`, [
+    `${automatic ? `A pipeline run of ${project(p)} passed every gate and its architecture was confirmed before, so it is being deployed automatically.` : `The architecture of ${project(p)} is confirmed.`} CloudSentinel is now applying the project infrastructure (container registry, IAM role, log group, secret) and will roll out the app once the image of a passing run is available. You get another email with the live URL when it is ready.`,
     `Estimated cost: ${usd(estimate)}. The deployment is destroyed automatically at ${when(expiresAt)}; you get a warning 30 minutes before.`,
     'You can destroy your deployment at any time: use the link below, or the "Destroy my deployment" button in the Auto deploy panel on the Cloud page.',
   ], [{ label: 'Destroy my deployment', url: destroyLink }, { label: 'Cloud page', url: cloudUrl }]),
   // (c)
-  pipelineStatus: ({ project: p, executionId, status, stages = [], blockedReason, deployment, reportLink }) => build(`pipeline run ${executionId} of ${project(p)}: ${status}`, [
-    `Pipeline run ${executionId} finished with status ${status}.`,
+  pipelineStatus: ({ project: p, executionId, status, outcome = outcomeOf(status), stages = [], blockedReason, deployment, liveUrl = null, reportLink }) => build(`pipeline run ${executionId} of ${project(p)}: ${outcome}`, [
+    `Pipeline run ${executionId} ${{ PASSED: 'passed every gate', BLOCKED: 'was blocked by a security gate', FAILED: 'failed' }[outcome] || 'finished'} (status ${status}).`,
     stages.length ? `Stages:\n${stages.map(s => `- ${s.stage}: ${s.result}`).join('\n')}` : 'No stage results were recorded.',
-    ...(blockedReason ? [`Blocked because: ${blockedReason}`] : []),
+    ...(blockedReason ? [`${outcome === 'PASSED' ? 'Not deployable' : outcome === 'BLOCKED' ? 'Blocked' : 'Failed'} because: ${blockedReason}`] : []),
     ...(deployment ? [`Deployment: ${deployment}`] : []),
+    ...(liveUrl ? [`Live URL: ${liveUrl}`] : []),
   ], [{ label: 'Execution report', url: reportLink }]),
-  deploymentRefused: ({ project: p, reason }) => build(`deployment of ${project(p)} was not started`, [
+  // the app is rolled out and reachable through its load balancer
+  deploymentReady: ({ project: p, liveUrl, expiresAt, destroyLink, cloudUrl }) => build(`${project(p)} is live`, [
+    `The deployment of ${project(p)} is ready. Its public URL (load balancer) is:\n${liveUrl}`,
+    'A new load balancer can take a few minutes until its name resolves everywhere. The URL uses plain HTTP (no TLS certificate is configured).',
+    `It is destroyed automatically at ${when(expiresAt)}; you get a warning 30 minutes before. You can destroy it at any time with the link below or the "Destroy my deployment" button on the Cloud page.`,
+  ], [{ label: 'Open the app', url: liveUrl }, { label: 'Destroy my deployment', url: destroyLink }, { label: 'Cloud page', url: cloudUrl }]),
+  // npm run mail:test
+  mailTest: ({ at, transport }) => build('test email', [
+    `This is a test email from CloudSentinel, sent at ${when(at)} through ${transport}.`,
+    'If you can read it, email delivery for pipeline and deployment notifications works.',
+  ]),
+  deploymentRefused: ({ project: p, reason, automatic = false }) => build(`deployment of ${project(p)} was not started`, [
     `CloudSentinel did not deploy ${project(p)}: ${reason}.`,
-    'Nothing was applied. When the cause is fixed, confirm the architecture again on the Cloud page.',
+    automatic ? 'Nothing was applied. The next pipeline run that passes every gate tries again automatically once the cause is fixed.' : 'Nothing was applied. When the cause is fixed, confirm the architecture again on the Cloud page.',
   ]),
   // (d)
-  destroyed: ({ project: p, reason, at }) => build(`deployment of ${project(p)} destroyed`, [
+  destroyed: ({ project: p, reason, at, standing = false }) => build(`deployment of ${project(p)} destroyed`, [
     `The deployment of ${project(p)} was destroyed at ${when(at)}.`,
     `Reason: ${{ owner: 'you destroyed it', admin: 'an administrator destroyed it', ttl: 'the auto-destroy timer expired', recovery: 'the apply failed and the partial infrastructure was removed' }[reason] || reason}.`,
-    'Run the pipeline again and confirm the architecture to deploy again.',
+    standing ? 'The next pipeline run that passes every gate deploys it again automatically (the architecture is already confirmed).' : 'Run the pipeline again and confirm the architecture to deploy again.',
   ]),
   ttlWarning: ({ project: p, expiresAt, destroyLink }) => build(`${project(p)} will be destroyed in 30 minutes`, [
     `The deployment of ${project(p)} will be destroyed automatically at ${when(expiresAt)}.`,
@@ -75,4 +97,4 @@ const templates = {
   ]),
 };
 
-module.exports = { templates, when, esc };
+module.exports = { templates, when, esc, outcomeOf };

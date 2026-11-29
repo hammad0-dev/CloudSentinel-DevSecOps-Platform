@@ -13,13 +13,16 @@ const { MemoryStore } = require('../services/autoDeploy/store');
 const fakeTransport = () => { const sent = []; return { kind: 'mock', sent, sendMail: async m => { sent.push(m); return {}; } }; };
 const SECRET_LIKE = [/[0-9]{12}/, /arn:aws/i, /amazonaws\.com/i, /AKIA[A-Z0-9]{16}/, /eyJ[A-Za-z0-9_-]{8,}\./, /password\s*[:=]\s*(?!<redacted>)/i];
 
-test('config: everything off by default; invalid numbers fall back; no cost cap means none', () => {
+test('config: on by default with cap USD 2.00 and TTL 8 h; invalid numbers fall back; an invalid cap means none', () => {
   const c = config({});
-  assert.equal(c.enabled, false);
-  assert.equal(c.ttlHours, 4); assert.equal(c.maxPerUser, 1); assert.equal(c.maxActive, 1); assert.equal(c.maxHourlyCost, null);
+  assert.equal(c.enabled, true, 'auto deploy is on by default');
+  assert.equal(c.ttlHours, 8); assert.equal(c.maxPerUser, 1); assert.equal(c.maxActive, 1); assert.equal(c.maxHourlyCost, 2);
   assert.equal(c.mail.smtpReady, false, 'no SMTP settings -> file transport');
+  for (const off of ['false', 'FALSE', '0', 'off', 'no']) assert.equal(config({ AUTO_DEPLOY_ENABLED: off }).enabled, false, off);
+  assert.equal(config({ INFRA_MAX_HOURLY_COST: '0.75', INFRA_AUTO_DESTROY_HOURS: '2' }).maxHourlyCost, 0.75, 'still configurable');
+  assert.equal(config({ INFRA_AUTO_DESTROY_HOURS: '2' }).ttlHours, 2);
   const d = config({ AUTO_DEPLOY_ENABLED: 'true', INFRA_AUTO_DESTROY_HOURS: 'abc', INFRA_MAX_HOURLY_COST: '-1', AUTO_DEPLOY_MAX_PER_USER: '0', ADMIN_EMAIL: 'ops@example.org, not-an-email' });
-  assert.equal(d.enabled, true); assert.equal(d.ttlHours, 4); assert.equal(d.maxHourlyCost, null); assert.equal(d.maxPerUser, 1);
+  assert.equal(d.enabled, true); assert.equal(d.ttlHours, 8); assert.equal(d.maxHourlyCost, null, 'invalid cap -> refuse'); assert.equal(d.maxPerUser, 1);
   assert.deepEqual(d.adminEmails, ['ops@example.org']);
   assert.equal(config({ SMTP_HOST: 'smtp.x', SMTP_USER: 'your_email@gmail.com', SMTP_PASS: 'your_app_password' }).mail.smtpReady, false, 'placeholders are not real SMTP');
 });
@@ -86,6 +89,9 @@ test('every template has text + HTML, escapes HTML and contains no secret-like v
     templates.destroyFailed({ project: p, at: new Date(), reason: 'kill switch engaged' }),
     templates.applyFailed({ project: p, at: new Date(), recovered: true }),
     templates.adminIdle({ idleSince: new Date(), hours: 2 }),
+    templates.deploymentReady({ project: p, liveUrl: 'http://203.0.113.7:8080', expiresAt: new Date(), destroyLink: link, cloudUrl: 'http://localhost:5173/cloud' }),
+    templates.deploymentRefused({ project: p, reason: 'over the cap', automatic: true }),
+    templates.mailTest({ at: new Date(), transport: 'SMTP smtp.example.org' }),
   ];
   for (const m of all) {
     assert.ok(m.subject.startsWith('CloudSentinel: ') && m.text.length > 20 && m.html.startsWith('<div'));
@@ -94,4 +100,6 @@ test('every template has text + HTML, escapes HTML and contains no secret-like v
   }
   assert.match(all[0].text, /USD 0\.031 per hour/); assert.match(all[0].text, /4 hours/);
   assert.match(all[1].text, /Destroy my deployment/); assert.match(all[1].text, /Asia\/Karachi/);
+  assert.match(all[0].text, /You confirm once per project/);
+  assert.match(all[8].text, /http:\/\/203\.0\.113\.7:8080/); assert.match(all[8].text, /Destroy my deployment/);
 });

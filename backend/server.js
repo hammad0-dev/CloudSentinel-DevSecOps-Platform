@@ -65,7 +65,7 @@ app.use("/api/kubernetes", require("./routes/kubernetes"));
 app.use("/api/static-deployments", require("./routes/staticDeployments"));
 app.use("/api/cloud", require("./routes/cloud"));
 app.use("/api/infrastructure", require("./routes/infrastructure"));
-app.use("/api/auto-deploy", require("./routes/autoDeploy")); // 404 for every route unless AUTO_DEPLOY_ENABLED=true
+app.use("/api/auto-deploy", require("./routes/autoDeploy")); // on by default; 404 for every route when AUTO_DEPLOY_ENABLED=false
 app.use("/api/monitoring", require("./routes/monitoring"));
 app.use("/api/secrets", require("./routes/secrets"));
 
@@ -295,7 +295,10 @@ const boot = async () => {
     console.log(`CloudSentinel API listening on http://localhost:${port}`);
     console.log(`Health check: http://localhost:${port}/api/health`);
     // Auto-deploy timers (auto-destroy, 30-minute warning, idle-environment notice) are re-armed from the database.
-    if (require("./services/autoDeploy/config").config().enabled) require("./services/autoDeploy").instance().start();
+    // Startup warnings: PUBLIC_APP_URL still localhost, SMTP not configured, invalid cost cap.
+    const autoDeployConfig = require("./services/autoDeploy/config");
+    for (const w of autoDeployConfig.startupWarnings(autoDeployConfig.config())) console.warn(`[auto-deploy] WARNING: ${w}`);
+    if (autoDeployConfig.config().enabled) require("./services/autoDeploy").instance().start();
     const { logEvent, recentEvents } = require("./services/securityLog");
     // Keep the image-scan Trivy DB warm so the Deploy stage never downloads it mid-run (TRIVY_DB_WARM=off disables).
     require("./services/trivyDb").startWarmer({ log: (e) => logEvent(e) });

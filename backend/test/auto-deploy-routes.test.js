@@ -38,7 +38,7 @@ async function active() {
   fixture.store.users.push({ id: 9, email: 'admin@example.org' });
   await fixture.service.confirm(await fixture.project(29), 3, {});
   await settle(fixture.service);
-  fixture.engine.calls.length = 0;
+  fixture.engine.calls.length = 0; fixture.kube.calls.length = 0;
 }
 
 test('an owner cannot destroy another user\'s project: 404 and nothing is destroyed', async t => {

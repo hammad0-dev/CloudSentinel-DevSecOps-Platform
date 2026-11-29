@@ -1,9 +1,9 @@
 'use strict';
-// Persistence for auto-deploy (migration 027). PgStore is used by the server; MemoryStore implements the same
+// Persistence for auto-deploy (migrations 027 and 028). PgStore is used by the server; MemoryStore implements the same
 // interface for tests. No email address, secret or cloud identifier is stored here.
 
 const OPEN = ['DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROY_FAILED'];
-const COLUMNS = ['status', 'plan_hash', 'estimated_hourly_cost', 'applied_at', 'warned_at', 'destroyed_at', 'destroy_reason', 'last_error', 'expires_at'];
+const COLUMNS = ['status', 'plan_hash', 'estimated_hourly_cost', 'applied_at', 'warned_at', 'destroyed_at', 'destroy_reason', 'last_error', 'expires_at', 'live_url'];
 const RUN = 'id,project_id,status,stages_completed,failure_reason,source_commit,promote_result';
 function limitRefusal(n, { maxActive, maxPerUser }) {
   if (n.project > 0) return 'This project already has a deployment; destroy it first';
@@ -13,7 +13,10 @@ function limitRefusal(n, { maxActive, maxPerUser }) {
 }
 
 class MemoryStore {
-  constructor({ now = () => Date.now(), projects = [], users = [], executions = [] } = {}) { Object.assign(this, { notifications: [], links: [], deployments: [], projects, users, executions, now }); }
+  constructor({ now = () => Date.now(), projects = [], users = [], executions = [] } = {}) { Object.assign(this, { notifications: [], links: [], deployments: [], confirmations: new Map(), projects, users, executions, now }); }
+  // ---- standing architecture confirmation (one per project) ----
+  async confirmation(projectId) { const c = this.confirmations.get(projectId); return c ? { ...c } : null; }
+  async saveConfirmation({ projectId, userId, architecture, architectureKey }) { this.confirmations.set(projectId, { project_id: projectId, user_id: userId, architecture, architecture_key: architectureKey, confirmed_at: new Date(this.now()).toISOString() }); }
   // ---- projects, users, pipeline runs (read only) ----
   async projectById(id) { return this.projects.find(p => p.id === id) || null; }
   async userEmail(userId) { return this.users.find(u => u.id === userId)?.email || null; }
@@ -30,7 +33,7 @@ class MemoryStore {
     const refusal = limitRefusal({ project: open.filter(d => d.project_id === projectId).length, all: open.length, user: open.filter(d => d.user_id === userId).length }, { maxActive, maxPerUser });
     if (refusal) return { ok: false, reason: refusal };
     const at = new Date(this.now()).toISOString();
-    const d = { id: this.deployments.length + 1, project_id: projectId, user_id: userId, status: 'DEPLOYING', architecture, source_execution_id: sourceExecutionId, plan_hash: null, estimated_hourly_cost: null, confirmed_at: at, applied_at: null, expires_at: expiresAt, warned_at: null, destroyed_at: null, destroy_reason: null, last_error: null, created_at: at, updated_at: at };
+    const d = { id: this.deployments.length + 1, project_id: projectId, user_id: userId, status: 'DEPLOYING', architecture, source_execution_id: sourceExecutionId, plan_hash: null, live_url: null, estimated_hourly_cost: null, confirmed_at: at, applied_at: null, expires_at: expiresAt, warned_at: null, destroyed_at: null, destroy_reason: null, last_error: null, created_at: at, updated_at: at };
     this.deployments.push(d);
     return { ok: true, deployment: { ...d } };
   }
@@ -76,6 +79,15 @@ class PgStore {
     return (await this.pool.query(`SELECT ${RUN.split(',').map(c => `e.${c}`).join(',')}, d.image_tag FROM pipeline_executions e
       LEFT JOIN LATERAL (SELECT image_tag FROM deployment_history h WHERE h.pipeline_execution_id=e.id AND h.status='SUCCESS' ORDER BY h.id DESC LIMIT 1) d ON TRUE
       WHERE e.project_id=$1 AND e.status='COMPLETED' ORDER BY e.id DESC LIMIT 1`, [projectId])).rows[0] || null;
+  }
+  // Migration 028 not applied (42P01 / 42703): no standing confirmation, so every deployment needs a confirmation.
+  async confirmation(projectId) {
+    try { return (await this.pool.query('SELECT project_id,user_id,architecture,architecture_key,confirmed_at FROM auto_deploy_confirmations WHERE project_id=$1', [projectId])).rows[0] || null; }
+    catch (e) { if (['42P01', '42703'].includes(e?.code)) return null; throw e; }
+  }
+  async saveConfirmation({ projectId, userId, architecture, architectureKey }) {
+    await this.pool.query(`INSERT INTO auto_deploy_confirmations (project_id,user_id,architecture,architecture_key,confirmed_at) VALUES ($1,$2,$3,$4,NOW())
+      ON CONFLICT (project_id) DO UPDATE SET user_id=EXCLUDED.user_id, architecture=EXCLUDED.architecture, architecture_key=EXCLUDED.architecture_key, confirmed_at=NOW()`, [projectId, userId, architecture, architectureKey]);
   }
   async currentDeployment(projectId) { return (await this.pool.query('SELECT * FROM auto_deployments WHERE project_id=$1 ORDER BY id DESC LIMIT 1', [projectId])).rows[0] || null; }
   async deploymentById(id) { return (await this.pool.query('SELECT * FROM auto_deployments WHERE id=$1', [id])).rows[0] || null; }

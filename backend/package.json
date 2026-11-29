@@ -23,6 +23,7 @@
     "migrate:source": "node scripts/migrate-source.js",
     "test:report": "node --test test/execution-report.test.js test/unified-report.test.js",
     "migrate:auto-deploy": "node scripts/migrate-auto-deploy.js",
+    "mail:test": "node scripts/mail-test.js",
     "test:auto-deploy": "node --test test/auto-deploy-*.test.js"
   },
   "dependencies": {

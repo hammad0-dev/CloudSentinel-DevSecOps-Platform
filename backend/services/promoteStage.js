@@ -59,13 +59,20 @@ function targetConfig(env = process.env) {
 }
 
 // ---- infrastructure: APPLIED, or generate + plan + allowlist, then manual stop or gate-approved apply -------------
-async function ensureInfrastructure({ project, settings, engine, principal, executionId, audit, result, autoDeploy = false }) {
+const SHARED_DOWN = 'shared EKS environment not running';
+const sharedDown = e => /shared EKS environment is not running/i.test(e?.message || '');
+
+async function ensureInfrastructure({ project, settings, engine, principal, executionId, audit, result, autoDeploy = false, kube = {} }) {
   let data = await engine.get(project.id);
   if (data.status === 'APPLIED' && data.outputs) return { data };
-  // AUTO_DEPLOY_ENABLED=true (services/autoDeploy): with auto_after_gates the owner confirms the architecture first;
-  // the stage then never plans or applies by itself (the confirmation does). Flag off: unchanged behaviour below.
+  // Auto deploy on (services/autoDeploy, the default): with auto_after_gates the stage never plans or applies by
+  // itself. The owner confirms the architecture once; after that the auto-deploy service creates the infrastructure
+  // when a run passes, then rolls this run's image out. AUTO_DEPLOY_ENABLED=false: unchanged behaviour below.
+  // autoDeploy: false | true | { confirmed: boolean }
   if (autoDeploy && settings.approval === 'auto_after_gates' && (!BUSY.includes(data.status) || data.status === 'DESTROYED')) {
-    return { stop: [STATUS.APPROVAL_REQUIRED, 'auto deploy: the project owner must confirm the architecture (email or Cloud page)'] };
+    if (!(await Promise.resolve().then(() => kube.reachable()).catch(() => false))) return { stop: [STATUS.SKIPPED, SHARED_DOWN] };
+    if (autoDeploy.confirmed) return { stop: [STATUS.SKIPPED, 'auto deploy: the architecture was confirmed earlier, so the project infrastructure is created automatically after this run and this image is rolled out when it is ready'] };
+    return { stop: [STATUS.APPROVAL_REQUIRED, 'auto deploy: the project owner must confirm the architecture once (email or Cloud page)'] };
   }
   if (BUSY.includes(data.status)) return { stop: [STATUS.NEEDS_REVIEW, `infrastructure is ${data.status}; a human must review it`] };
   const reusable = data.status === 'AWAITING_APPROVAL' && data.plan && Date.parse(data.plan.expiresAt) > Date.now() && !data.approval;
@@ -77,6 +84,7 @@ async function ensureInfrastructure({ project, settings, engine, principal, exec
     try { data = await engine.plan(project, principal); }
     catch (e) {
       if (/^Plan rejected:/.test(e.message || '')) return { stop: [STATUS.NEEDS_REVIEW, `allowlist rejected the plan (${e.message}); a human must review it`] };
+      if (sharedDown(e)) return { stop: [STATUS.SKIPPED, SHARED_DOWN] }; // never fail the pipeline for that
       return { stop: [STATUS.FAILED, `infrastructure plan failed: ${safeMsg(e)}`] };
     }
   }
@@ -119,14 +127,14 @@ async function promote(ctx, deps) {
 
   // 1. infrastructure
   let infra;
-  try { infra = await ensureInfrastructure({ project, settings, engine: deps.engine, principal: `pipeline:execution-${executionId}`, executionId, audit, result, autoDeploy }); }
-  catch (e) { return done(STATUS.FAILED, `infrastructure step failed: ${safeMsg(e)}`); }
+  try { infra = await ensureInfrastructure({ project, settings, engine: deps.engine, principal: `pipeline:execution-${executionId}`, executionId, audit, result, autoDeploy, kube: deps.kube }); }
+  catch (e) { return sharedDown(e) ? done(STATUS.SKIPPED, SHARED_DOWN) : done(STATUS.FAILED, `infrastructure step failed: ${safeMsg(e)}`); }
   if (infra.stop) { step('infrastructure', infra.stop[0]); return done(infra.stop[0], infra.stop[1]); }
   const data = infra.data;
   step('infrastructure', 'APPLIED', result.approvedBy ? `approved by ${result.approvedBy}` : 'already applied');
 
   // 2. target reachable
-  if (!(await deps.kube.reachable().catch(() => false))) return done(STATUS.SKIPPED, 'target unavailable: cluster not reachable');
+  if (!(await deps.kube.reachable().catch(() => false))) return done(STATUS.SKIPPED, `target unavailable: cluster not reachable (${SHARED_DOWN})`);
   step('cluster', 'REACHABLE', cfg.context);
 
   // 3. one component per staging image (the staging stage builds exactly one image)
@@ -336,6 +344,13 @@ async function loadSettings(pool, projectId) {
   catch (e) { if (!e || e.code !== '42703') console.error('[promote] settings unavailable; promotion not attempted'); return settingsFrom(null); }
 }
 
+// Has the owner confirmed this project's architecture once (migration 028)? Any error means "no" (fail closed: the
+// stage then asks for a confirmation instead of announcing an automatic deployment).
+async function hasConfirmation(pool, projectId) {
+  try { return ((await pool.query('SELECT 1 FROM auto_deploy_confirmations WHERE project_id=$1', [projectId]))?.rows || []).length > 0; }
+  catch { return false; }
+}
+
 async function runForPipeline({ pool, projectId, executionId, userId, stagesCompleted, deployResult, deps: given = {} }) {
   const settings = await loadSettings(pool, projectId);
   if (settings.target !== 'eks') return null;
@@ -346,7 +361,7 @@ async function runForPipeline({ pool, projectId, executionId, userId, stagesComp
     const { WorkloadInfrastructure } = require('./eksWorkloadEngine');
     const engine = given.engine || new WorkloadInfrastructure({ source: p => repositoryFiles(p, { withCode: true }) });
     const config = given.config || targetConfig();
-    const autoDeploy = given.autoDeploy ?? require('./autoDeploy/config').config().enabled;
+    const autoDeploy = given.autoDeploy ?? (require('./autoDeploy/config').config().enabled ? { confirmed: await hasConfirmation(pool, projectId) } : false);
     result = await promote({ project, executionId, settings, stagesCompleted, autoDeploy, image: { localImageId: deployResult?.localImageId, sourceCommit: String(deployResult?.sourceCommit || '').trim() } }, {
       engine, config, kube: given.kube || kubeAdapter(config), registry: given.registry || ecrAdapter(config),
       audit: given.audit || (entry => engine.recordAudit(project.id, entry)),
