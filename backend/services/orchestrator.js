@@ -53,7 +53,7 @@ async function runDeployStageRaw(executionId, projectId, userId) {
         console.log(`[orchestrator] Retrying Deploy in 60s...`);
         await sleep(60000);
       } else {
-        throw new Error(`Deploy stage failed after 2 attempts: ${err.message}`);
+        throw new Error(`Test environment deploy failed after 2 attempts: ${err.message}`);
       }
     }
   }
@@ -170,9 +170,22 @@ async function runPipeline(executionId, projectId, userId, options = {}) {
       );
       console.log(`[orchestrator] Deployed to staging: ${deployResult?.stagingUrl}`);
     } catch (deployErr) {
+      // The user's own Dockerfile, manifests or Terraform failed validation (services/fileValidation.js): NEEDS_FIX,
+      // not FAILED. The run stops before DAST and Promote; the next push runs again from the start.
+      if (deployErr?.code === "NEEDS_FIX" && Array.isArray(deployErr.problems)) {
+        const n = deployErr.problems.length;
+        const where = deployErr.problems.slice(0, 3).map(p => `${p.file}${p.line ? ` line ${p.line}` : ""}`).join(", ");
+        await pool.query(
+          "UPDATE pipeline_executions SET status = 'NEEDS_FIX', failure_reason = $1, completed_at = NOW() WHERE id = $2",
+          [`Needs fix: ${n} problem${n === 1 ? "" : "s"} in your files (${where}). Fix the file and push again.`, executionId]
+        );
+        await pool.query("UPDATE pipeline_executions SET needs_fix = $1 WHERE id = $2", [JSON.stringify({ problems: deployErr.problems, detectedAt: new Date().toISOString() }), executionId])
+          .catch(e => console.warn(`[orchestrator] NEEDS_FIX details not stored (apply migration 030): ${e.message}`));
+        return;
+      }
       await pool.query(
         "UPDATE pipeline_executions SET status = 'ERROR', failure_reason = $1, completed_at = NOW() WHERE id = $2",
-        [`Deploy stage failed: ${deployErr.message}`, executionId]
+        [`Test environment for DAST failed: ${deployErr.message}`, executionId]
       );
       return;
     }
@@ -253,6 +266,9 @@ async function runPipeline(executionId, projectId, userId, options = {}) {
     // Auto-deploy emails after every run (services/autoDeploy). AUTO_DEPLOY_ENABLED unset/false: nothing happens.
     if(!awaitingActiveAuthorization&&require('./autoDeploy/config').config().enabled){
       require('./autoDeploy').instance().onPipelineFinished({projectId,executionId}).catch(()=>console.error('[auto-deploy] pipeline notification failed'));
+    } else if(!awaitingActiveAuthorization){
+      // NEEDS_FIX is emailed to the owner even with auto deploy off (services/fileValidation.js).
+      require('./autoDeploy').instance().notifyNeedsFix({projectId,executionId}).catch(()=>console.error('[needs-fix] owner notification failed'));
     }
   }
 }

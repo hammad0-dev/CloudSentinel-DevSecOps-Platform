@@ -175,6 +175,15 @@ router.post("/scan/:projectId", auth, async (req, res) => {
     );
 
     const provenance=await require('../services/stageProvenance').prepare(pool,{projectId,executionId:pipelineExecutionId,userId:req.user.id},cloneTarget);
+    // Scan whichever files the run uses (docs/pipeline-files.md): the repository's own Dockerfile, manifests and
+    // Terraform, plus the generated Dockerfile / manifests for those it does not have. Provenance-bound runs attest
+    // the repository files only, so nothing is added there.
+    if (!provenance?.artifact) {
+      try {
+        const fileSources = require("../services/deployment").materializeForScan(cloneTarget, { projectId, projectName: project.name, promoteTarget: project.promote_target });
+        if (pipelineExecutionId) await pool.query("UPDATE pipeline_executions SET file_sources = $1 WHERE id = $2 AND project_id = $3", [JSON.stringify(fileSources), pipelineExecutionId, projectId]).catch(() => {});
+      } catch (e) { console.warn("[iac-scan] generated files not added to the scan:", e.message); }
+    }
     // Trivy runs from a neutral directory with an empty ignore file, so the scanned repository's own
     // trivy.yaml / .trivyignore cannot suppress its findings.
     const trivyOptions = (cwd) => ({
