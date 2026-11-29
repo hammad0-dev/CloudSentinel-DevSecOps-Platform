@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Kpi, KpiGrid } from "../components/ui";
 import { Download } from "lucide-react";
 import PageHeader from "../components/PageHeader";
 import SeverityBadge from "../components/SeverityBadge";
@@ -12,8 +12,9 @@ import liveApi from "../utils/api";
 
 
 
-export default function SASTResults() {
-  const { id } = useParams();
+export default function SASTResults({ projectId } = {}) {
+  const params = useParams();
+  const id = projectId || params.id;
   const [searchParams] = useSearchParams();
   const executionId = searchParams.get("executionId");
   const reportProjectId = searchParams.get("projectId");
@@ -21,7 +22,7 @@ export default function SASTResults() {
 
   const [loading, setLoading] = useState(true);
   const [scanLoading, setScanLoading] = useState(false);
-  const [data, setData] = useState({ summary: {}, vulnerabilities: [], sonarMetrics: null });
+  const [data, setData] = useState({ summary: {}, vulnerabilities: [] });
   const [fetchError, setFetchError] = useState(null);
   const [search, setSearch] = useState("");
   const [severityTab, setSeverityTab] = useState("ALL");
@@ -132,28 +133,12 @@ export default function SASTResults() {
     });
   }, [data, search, severityTab]);
 
-  const issueChartData = useMemo(() => {
-    if (!data.sonarMetrics) return [];
-    return [
-      { name: "Bugs", value: data.sonarMetrics.bugs },
-      { name: "Vulns", value: data.sonarMetrics.vulnerabilities },
-      { name: "Hotspots", value: data.sonarMetrics.hotspots },
-      { name: "Smells", value: data.sonarMetrics.codeSmells },
-    ];
-  }, [data.sonarMetrics]);
 
-  const qualityChartData = useMemo(() => {
-    if (!data.sonarMetrics) return [];
-    return [
-      { name: "Coverage %", value: Number(data.sonarMetrics.coverage || 0) },
-      { name: "Duplication %", value: Number(data.sonarMetrics.duplications || 0) },
-    ];
-  }, [data.sonarMetrics]);
 
   if (fetchError) {
     return (
       <div className="space-y-6">
-        <PageHeader title="SAST Scan Results" subtitle="Error loading results" />
+        <PageHeader title="SAST results" subtitle="Error loading results" />
         <div className="card p-6 border border-red-600/60 bg-red-950/20">
           <p className="text-red-400 font-semibold text-lg mb-1">Failed to load scan results</p>
           {fetchError.status && (
@@ -172,7 +157,7 @@ export default function SASTResults() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="SAST Scan Results"
+        title="SAST results"
         subtitle={`Engine: ${sastEngineLabel(data.engine)} · Last scanned: ${data.lastScan || "Not scanned"}`}
         actions={
           <div className="flex items-center gap-2">
@@ -186,59 +171,17 @@ export default function SASTResults() {
           </div>
         }
       />
-      {data.sonarMetrics ? (
-        <div className="grid md:grid-cols-4 gap-4">
-          <div className="card p-4">Bugs: {data.sonarMetrics.bugs}</div>
-          <div className="card p-4">Vulnerabilities: {data.sonarMetrics.vulnerabilities}</div>
-          <div className="card p-4">Security Hotspots: {data.sonarMetrics.hotspots}</div>
-          <div className="card p-4">Code Smells: {data.sonarMetrics.codeSmells}</div>
-          <div className="card p-4">Coverage: {data.sonarMetrics.coverage.toFixed(1)}%</div>
-          <div className="card p-4">Duplications: {data.sonarMetrics.duplications.toFixed(1)}%</div>
-          <div className="card p-4">Lines of Code: {data.sonarMetrics.ncloc}</div>
-          <div className="card p-4">Quality Gate: {data.sonarMetrics.vulnerabilities === 0 && data.sonarMetrics.bugs === 0 ? "Passed" : "Needs review"}</div>
-        </div>
-      ) : null}
-      {data.sonarMetrics ? (
-        <div className="grid md:grid-cols-2 gap-4">
-          <div className="card p-4">
-            <p className="mb-3 text-sm text-[#94a3b8]">Issue Overview</p>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={issueChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e2d4a" />
-                  <XAxis dataKey="name" stroke="#94a3b8" />
-                  <YAxis allowDecimals={false} stroke="#94a3b8" />
-                  <Tooltip />
-                  <Bar dataKey="value" fill="#3b82f6" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-          <div className="card p-4">
-            <p className="mb-3 text-sm text-[#94a3b8]">Quality Metrics (%)</p>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={qualityChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e2d4a" />
-                  <XAxis dataKey="name" stroke="#94a3b8" />
-                  <YAxis domain={[0, 100]} stroke="#94a3b8" />
-                  <Tooltip formatter={(v) => `${v}%`} />
-                  <Bar dataKey="value" fill="#22c55e" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      ) : null}
-      <div className="grid md:grid-cols-4 gap-4">
-        <div className="card p-4 border border-red-600/40">Critical: {data.summary.critical || 0}</div>
-        <div className="card p-4 border border-orange-500/40">Major: {data.summary.major || 0}</div>
-        <div className="card p-4 border border-yellow-500/40">Minor: {data.summary.minor || 0}</div>
-        <div className="card p-4">Files Scanned: {Math.max(1, Math.floor((data.summary.total || 0) * 1.8))}</div>
-      </div>
+      <KpiGrid>
+        <Kpi label="Total findings" value={loading ? null : data.summary.total ?? data.vulnerabilities.length} />
+        <Kpi label="Critical" value={loading ? null : data.summary.critical || 0} tone={data.summary.critical ? "bad" : undefined} />
+        <Kpi label="High" value={loading ? null : data.summary.major || 0} tone={data.summary.major ? "warn" : undefined} />
+        <Kpi label="Medium / low" value={loading ? null : data.summary.minor || 0} />
+        <Kpi label="Engine" value={sastEngineLabel(data.engine)} />
+        <Kpi label="Last scan" value={data.lastScan ? new Date(data.lastScan).toLocaleString() : "Not scanned"} />
+      </KpiGrid>
       <div className="flex flex-wrap items-center gap-2">
-        {["ALL", "CRITICAL", "MAJOR", "MINOR", "INFO"].map((s) => (
-          <button key={s} onClick={() => setSeverityTab(s)} className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-blue-600 border-blue-500" : "border-[#1e2d4a]"}`}>{s}</button>
+        {[["ALL", "All"], ["CRITICAL", "Critical"], ["MAJOR", "High"], ["MINOR", "Medium"], ["INFO", "Info"]].map(([s, label]) => (
+          <button key={s} onClick={() => setSeverityTab(s)} className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-blue-600 border-blue-500" : "border-[#1e2d4a]"}`}>{label}</button>
         ))}
         <input className="input w-full md:w-96 ml-auto" placeholder="Search vulnerabilities..." value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>

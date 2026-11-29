@@ -27,8 +27,9 @@ export function findingKind(f) {
   return "";
 }
 
-export default function DASTResults() {
-  const { id } = useParams();                        // project id from URL
+export default function DASTResults({ projectId } = {}) {
+  const params = useParams();
+  const id = projectId || params.id;                        // project id from URL
   const [searchParams] = useSearchParams();
   const executionId = searchParams.get("executionId");
   const reportProjectId = searchParams.get("projectId");

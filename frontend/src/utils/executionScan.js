@@ -12,7 +12,7 @@ export function executionScanData(report, kind) {
   if (kind === "sast") return {
     summary: { critical: scan?.critical || 0, major: scan?.high || 0, minor: scan?.medium || 0, total: scan?.total_issues || 0 },
     vulnerabilities: findings.map(f => ({ ...f, severity: ({ HIGH: "MAJOR", MEDIUM: "MINOR" })[normalizeSeverity(f.severity)] || f.severity })),
-    sonarMetrics: null, lastScan: scan?.completed_at || scan?.started_at,
+    lastScan: scan?.completed_at || scan?.started_at,
   };
   if (kind === "dependency") {
     // Clean packages (no known vulnerability) come back separately as inventory, not as findings.
