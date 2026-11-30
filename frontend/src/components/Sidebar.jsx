@@ -59,7 +59,7 @@ export default function Sidebar() {
     </nav>
     <div className="p-3 border-t border-[var(--border-subtle)] space-y-2">
       <div className="flex items-center gap-2">
-        <div className="w-8 h-8 rounded-full bg-[var(--accent-blue)] text-white grid place-items-center text-xs font-semibold" aria-hidden>{initials}</div>
+        <div className="w-8 h-8 rounded-full bg-[var(--accent-blue)] text-[var(--accent-text-on)] grid place-items-center text-xs font-semibold" aria-hidden>{initials}</div>
         <div className="min-w-0"><p className="text-xs truncate">{user?.fullName || "Signed in"}</p><p className="text-[11px] text-[var(--text-secondary)] truncate">{user?.email}</p></div>
       </div>
       <div className="flex gap-2">

@@ -204,7 +204,7 @@ export default function DASTResults({ projectId } = {}) {
           <button
             key={s}
             onClick={() => setSeverityTab(s)}
-            className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-[var(--accent-blue)] border-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)]"}`}
+            className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-[var(--accent-blue)] border-[var(--accent-blue)] text-[var(--accent-text-on)]" : "border-[var(--border-subtle)]"}`}
           >
             {s}
           </button>

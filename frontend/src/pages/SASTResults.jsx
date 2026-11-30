@@ -193,7 +193,7 @@ export default function SASTResults({ projectId } = {}) {
       </KpiGrid>
       <div className="flex flex-wrap items-center gap-2">
         {[["ALL", "All"], ["CRITICAL", "Critical"], ["MAJOR", "High"], ["MINOR", "Medium"], ["INFO", "Info"]].map(([s, label]) => (
-          <button key={s} onClick={() => setSeverityTab(s)} className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-[var(--accent-blue)] border-[var(--accent-blue)] text-white" : "border-[var(--border-subtle)]"}`}>{label}</button>
+          <button key={s} onClick={() => setSeverityTab(s)} className={`px-3 py-1.5 rounded-lg text-sm border ${severityTab === s ? "bg-[var(--accent-blue)] border-[var(--accent-blue)] text-[var(--accent-text-on)]" : "border-[var(--border-subtle)]"}`}>{label}</button>
         ))}
         <input className="input w-full md:w-96 ml-auto" placeholder="Search vulnerabilities..." value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
