@@ -106,16 +106,18 @@ export default function Nav() {
             <Link to="/login" className="lp-btn lp-btn-secondary button-sm">Log in</Link>
             <Link to="/register" className="lp-btn lp-btn-primary button-sm">Create account</Link>
           </div>
-          <button
-            type="button"
-            className="lp-btn lp-btn-secondary h-10 w-10 !p-0 md:hidden"
-            aria-label={open ? "Close menu" : "Open menu"}
-            aria-expanded={open}
-            aria-controls="lp-mobile-menu"
-            onClick={() => setOpen((v) => !v)}
-          >
-            <MenuIcon open={open} />
-          </button>
+          <div className="md:hidden">
+            <button
+              type="button"
+              className="lp-btn lp-btn-secondary h-10 w-10 !p-0"
+              aria-label={open ? "Close menu" : "Open menu"}
+              aria-expanded={open}
+              aria-controls="lp-mobile-menu"
+              onClick={() => setOpen((v) => !v)}
+            >
+              <MenuIcon open={open} />
+            </button>
+          </div>
         </nav>
       </header>
 

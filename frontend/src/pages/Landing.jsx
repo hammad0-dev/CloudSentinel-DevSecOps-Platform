@@ -1,6 +1,7 @@
 import "@fontsource-variable/geist";
 import "./landing/landing.css";
 import Nav from "./landing/Nav";
+import Hero from "./landing/Hero";
 
 // Public landing page, served at "/" and "/landing". Built with the landing-page-design skill; all styles are
 // scoped under .lp (landing/landing.css), so the logged-in app keeps its own font and theme.
@@ -9,7 +10,9 @@ export default function Landing() {
     <div className="lp">
       <a href="#main" className="lp-skip lp-btn lp-btn-primary button-sm">Skip to content</a>
       <Nav />
-      <main id="main" tabIndex={-1} className="outline-none" />
+      <main id="main" tabIndex={-1} className="outline-none">
+        <Hero />
+      </main>
     </div>
   );
 }

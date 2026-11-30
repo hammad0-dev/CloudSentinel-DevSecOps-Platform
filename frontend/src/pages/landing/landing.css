@@ -36,13 +36,14 @@
 .lp .title-3 { font-size: 1rem; line-height: 1.5rem; font-weight: 500; text-wrap: balance; }
 .lp .title-4 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
 .lp .body-3 { font-size: 1rem; line-height: 1.5rem; font-weight: 400; text-wrap: pretty; }
+.lp .body-7 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 400; text-wrap: pretty; } /* Body 7: text-lg, Regular */
 .lp .body-5 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; text-wrap: pretty; }
 .lp .body-6 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 400; text-wrap: pretty; }
 .lp .button-md { font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
 .lp .button-sm { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; }
-.lp .caption-3 { font-size: 0.75rem; line-height: 1rem; font-weight: 600; }
-.lp .caption-4 { font-size: 0.75rem; line-height: 1rem; font-weight: 500; }
-.lp .caption-5 { font-size: 0.75rem; line-height: 1rem; font-weight: 400; }
+.lp .caption-3 { font-size: 0.75rem; line-height: 1rem; font-weight: 600; text-wrap: pretty; }
+.lp .caption-4 { font-size: 0.75rem; line-height: 1rem; font-weight: 500; text-wrap: pretty; }
+.lp .caption-5 { font-size: 0.75rem; line-height: 1rem; font-weight: 400; text-wrap: pretty; }
 
 /* Below 640px: Heading 1 renders as Heading 3, Heading 2 as Heading 4, Heading 3 as Heading 4. */
 @media (max-width: 639px) {
