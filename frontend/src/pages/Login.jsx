@@ -38,6 +38,17 @@ function ApiStatus() {
   );
 }
 
+// Chrome fills saved logins into editable fields on page load. The fields start read-only (never filled on load)
+// and become editable the moment the user points at or focuses one; clearing readOnly on pointerdown, before the
+// browser handles the click, lets that first click open the saved-login dropdown so password managers still work.
+function unlockOnInteract(setUnlocked) {
+  const unlock = (e) => {
+    e.currentTarget.readOnly = false;
+    setUnlocked(true);
+  };
+  return { onPointerDown: unlock, onFocus: unlock };
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -47,6 +58,7 @@ export default function Login() {
     password: "",
   });
   const [showPassword, setShowPassword] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
@@ -116,6 +128,8 @@ export default function Login() {
                 name="email"
                 type="email"
                 autoComplete="username"
+                readOnly={!unlocked}
+                {...unlockOnInteract(setUnlocked)}
                 className="input input-with-icon-left w-full"
                 placeholder="name@gmail.com"
                 value={form.email}
@@ -133,6 +147,8 @@ export default function Login() {
                 id="login-password"
                 name="password"
                 autoComplete="current-password"
+                readOnly={!unlocked}
+                {...unlockOnInteract(setUnlocked)}
                 type={showPassword ? "text" : "password"}
                 className="input input-with-icon-both w-full"
                 placeholder="••••••••"
