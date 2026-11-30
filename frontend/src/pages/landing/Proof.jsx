@@ -32,7 +32,7 @@ const FRAMEWORKS = ["OWASP Top 10 (2021)", "OWASP Top 10 (2025)", "CIS Docker Be
 const STACK = ["CodeBERT", "LightGBM", "XGBoost", "scikit-learn", "FastAPI", "Trivy", "Kyverno", "Terraform", "Minikube", "AWS EKS", "Prometheus", "PostgreSQL", "React"];
 
 function Chip({ children }) {
-  return <li className="caption-4 rounded-full border border-[#313131] px-3 py-1 lp-muted">{children}</li>;
+  return <li className="caption-4 rounded-full border border-[var(--border)] px-3 py-1 lp-muted">{children}</li>;
 }
 
 function Panel({ title, note, children, className = "", delay = 0 }) {
@@ -51,7 +51,7 @@ function Rows({ rows }) {
   return (
     <dl className="flex flex-col">
       {rows.map(([k, v]) => (
-        <div key={k + v} className="flex items-center justify-between gap-4 border-[#272727] py-2 [&:not(:last-child)]:border-b">
+        <div key={k + v} className="flex items-center justify-between gap-4 border-[var(--border-subtle)] py-2 [&:not(:last-child)]:border-b">
           <dt className="body-6">{v}</dt>
           <dd className="caption-4 shrink-0 lp-accent">{k}</dd>
         </div>
@@ -74,7 +74,7 @@ export default function Proof() {
             <ol className="flex flex-wrap items-center gap-2">
               {PIPELINE.map((s, i) => (
                 <li key={s} className="flex items-center gap-2">
-                  <span className="body-5 rounded-lg border border-[#313131] bg-[#000000] px-3 py-2">
+                  <span className="body-5 rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] px-3 py-2">
                     <span className="lp-accent sm:hidden" aria-hidden="true">{i + 1} </span>
                     {s}
                   </span>
@@ -95,7 +95,7 @@ export default function Proof() {
           <Panel title="Compliance mapping" note="Mappings show where a finding touches a control. They are evidence, not a certification." delay={0.18}>
             <ul className="flex flex-col gap-2">
               {FRAMEWORKS.map((f) => (
-                <li key={f} className="body-6 rounded-lg border border-[#272727] bg-[#000000] px-3 py-2">{f}</li>
+                <li key={f} className="body-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2">{f}</li>
               ))}
             </ul>
             <div className="mt-auto">
