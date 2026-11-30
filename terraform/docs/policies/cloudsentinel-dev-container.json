@@ -19,6 +19,7 @@
     {"Sid": "RdsServiceLinkedRoleOnly", "Effect": "Allow", "Action": ["iam:CreateServiceLinkedRole"], "Resource": "arn:aws:iam::229032674007:role/aws-service-role/rds.amazonaws.com/AWSServiceRoleForRDS", "Condition": {"StringEquals": {"iam:AWSServiceName": "rds.amazonaws.com"}}},
     {"Sid": "AwsManagedKeysViaRdsAndSecretsManager", "Effect": "Allow", "Action": ["kms:DescribeKey", "kms:Decrypt", "kms:GenerateDataKey"], "Resource": "arn:aws:kms:ap-south-1:229032674007:key/*", "Condition": {"StringEquals": {"kms:ViaService": ["rds.ap-south-1.amazonaws.com", "secretsmanager.ap-south-1.amazonaws.com"]}}},
     {"Sid": "GrantsOnlyForAwsResourcesViaRds", "Effect": "Allow", "Action": ["kms:CreateGrant"], "Resource": "arn:aws:kms:ap-south-1:229032674007:key/*", "Condition": {"StringEquals": {"kms:ViaService": "rds.ap-south-1.amazonaws.com"}, "Bool": {"kms:GrantIsForAWSResource": "true"}}},
-    {"Sid": "DescribeDbInstancesReadOnly", "Effect": "Allow", "Action": ["rds:DescribeDBInstances"], "Resource": "arn:aws:rds:ap-south-1:229032674007:db:*"}
+    {"Sid": "DescribeDbInstancesReadOnly", "Effect": "Allow", "Action": ["rds:DescribeDBInstances"], "Resource": "arn:aws:rds:ap-south-1:229032674007:db:*"},
+    {"Sid": "CloudTrailLookupReadOnly", "Effect": "Allow", "Action": ["cloudtrail:LookupEvents"], "Resource": "*"}
   ]
 }
