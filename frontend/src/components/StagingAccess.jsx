@@ -12,7 +12,7 @@ export default function StagingAccess({ projectId, appName, stagingUrl, compact 
   };
   return (
     <div className={`text-xs space-y-1 ${compact ? "" : "max-w-xl"}`}>
-      <a href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-500/10 border border-green-500/30 text-green-400 hover:bg-green-500/20 transition-colors break-all">
+      <a href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--ok)_10%,transparent)] border border-[color-mix(in_srgb,var(--ok)_30%,transparent)] text-[var(--ok)] hover:bg-[color-mix(in_srgb,var(--ok)_20%,transparent)] transition-colors break-all">
         <Server size={12} />Live Staging: {a.url}<ExternalLink size={11} />
       </a>
       <p className="text-[var(--text-tertiary)]">URL {a.label}. From Windows, run this in WSL, then open {a.localUrl || "the forwarded port"}:</p>
