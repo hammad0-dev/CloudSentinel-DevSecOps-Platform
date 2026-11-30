@@ -122,6 +122,28 @@ body {
   color: var(--text-tertiary);
 }
 
+/* Browser autofill: keep the dark input instead of the light-blue box. The background cannot be overridden
+   directly, so a large inset shadow in the input color covers it; the long transition stops Chrome from
+   flashing its own background back in. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--text-primary);
+  caret-color: var(--accent);
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-tertiary) inset;
+  box-shadow: 0 0 0 1000px var(--bg-tertiary) inset;
+  transition: background-color 9999s ease-out 0s;
+}
+input:autofill {
+  caret-color: var(--accent);
+  box-shadow: 0 0 0 1000px var(--bg-tertiary) inset;
+}
+.input:-webkit-autofill:focus {
+  box-shadow: 0 0 0 1000px var(--bg-tertiary) inset, 0 0 0 2px var(--accent-soft);
+}
+
 .input-with-icon-left {
   padding-left: 2.5rem !important;
 }

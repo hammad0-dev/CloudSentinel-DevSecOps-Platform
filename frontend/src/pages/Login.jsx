@@ -101,10 +101,14 @@ export default function Login() {
             <h2 className="text-4xl font-bold leading-none">Welcome Back</h2>
             <p className="text-sm text-[var(--text-secondary)] mb-4">Enter your credentials to access your security dashboard.</p>
 
-            <label className="text-xs text-[var(--text-secondary)]">Email</label>
+            <label htmlFor="login-email" className="text-xs text-[var(--text-secondary)]">Email</label>
             <div className="relative">
               <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" size={15} />
               <input
+                id="login-email"
+                name="email"
+                type="email"
+                autoComplete="username"
                 className="input input-with-icon-left w-full"
                 placeholder="name@gmail.com"
                 value={form.email}
@@ -113,12 +117,15 @@ export default function Login() {
             </div>
 
             <div className="flex items-center justify-between">
-              <label className="text-xs text-[var(--text-secondary)]">Password</label>
+              <label htmlFor="login-password" className="text-xs text-[var(--text-secondary)]">Password</label>
               <Link to="/forgot-password" className="text-[11px] text-[var(--accent-blue)]">Forgot Password?</Link>
             </div>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" size={15} />
               <input
+                id="login-password"
+                name="password"
+                autoComplete="current-password"
                 type={showPassword ? "text" : "password"}
                 className="input input-with-icon-both w-full"
                 placeholder="••••••••"
