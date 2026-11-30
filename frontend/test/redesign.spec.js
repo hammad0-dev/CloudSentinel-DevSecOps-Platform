@@ -190,7 +190,8 @@ test('projects and project details: real status from the summary; opening a proj
 test('kubernetes on EKS: pods, Kyverno, load balancer pending, TTL countdown and Destroy for the owner', async ({ page }) => {
   await setup(page);
   await page.goto('/kubernetes?project=1');
-  await expect(page.getByText('Load balancer').locator('..').locator('..')).toContainText('Pending');
+  // The KPI card: "Load balancer" also appears in the deployment steps once the auto-deploy status loads.
+  await expect(page.locator('.kpi').filter({ hasText: 'Load balancer' })).toContainText('Pending');
   await expect(page.getByRole('table', { name: 'Pods' })).toContainText('p1-app-1');
   await expect(page.getByText('Kubernetes compliance score')).toBeVisible();
   await expect(page.getByText(/Auto-destroy: .*\(\d+ h \d+ min\)/)).toBeVisible();
