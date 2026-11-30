@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CheckCircle2, Eye, EyeOff, Lock, Mail, Shield } from "lucide-react";
 import { useGoogleLogin } from "@react-oauth/google";
@@ -6,6 +6,30 @@ import toast from "react-hot-toast";
 import api from "../utils/api";
 import { GMAIL_ONLY_MESSAGE, isGmailAddress } from "../utils/emailAllowedDomain";
 import { useAuth } from "../context/AuthContext";
+
+// Real backend status from GET /api/health (no invented "operational" claim). It shows whether the API answers.
+function ApiStatus() {
+  const [state, setState] = useState("checking");
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .get("/health", { signal: controller.signal, timeout: 5000 })
+      .then((r) => setState(r.data?.ok === true ? "online" : "unreachable"))
+      .catch(() => { if (!controller.signal.aborted) setState("unreachable"); });
+    return () => controller.abort();
+  }, []);
+  const view = {
+    checking: { dot: "bg-[var(--text-tertiary)]", text: "Checking API…" },
+    online: { dot: "bg-[var(--ok)]", text: "API online" },
+    unreachable: { dot: "bg-[var(--bad)]", text: "API unreachable" },
+  }[state];
+  return (
+    <span role="status" aria-live="polite" data-api-status={state} className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-tertiary)] px-3 py-1 text-xs text-[var(--text-secondary)]">
+      <span className={`h-2 w-2 rounded-full ${view.dot}`} aria-hidden="true" />
+      {view.text}
+    </span>
+  );
+}
 
 export default function Login() {
   const navigate = useNavigate();
@@ -155,11 +179,9 @@ export default function Login() {
           <div className="max-w-xl mx-auto">
             <div className="flex items-center justify-between">
               <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--bg-tertiary)] px-3 py-1 text-xs text-[var(--text-secondary)]">
-                Enterprise Cloud Security
+                For Python and Node.js apps on GitHub
               </span>
-              <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--bg-tertiary)] px-3 py-1 text-xs text-[var(--text-secondary)]">
-                System Status: Operational
-              </span>
+              <ApiStatus />
             </div>
             <h1 className="text-6xl font-bold leading-tight mt-6">
               Secure Your
@@ -169,28 +191,24 @@ export default function Login() {
               </span>
             </h1>
             <p className="text-[var(--text-secondary)] mt-4 text-2xl leading-relaxed">
-              CloudSentinel integrates threat modeling, CI/CD security scanning, and real-time monitoring to protect
-              your applications from code to cloud.
+              Connect a GitHub repository. On every push, CloudSentinel scans your code, dependencies, container image
+              and infrastructure, tests the running app in staging, and deploys it to AWS EKS once every security gate
+              passes.
             </p>
             <div className="grid grid-cols-2 gap-3 mt-8 text-sm">
               {[
-                "Automated CI/CD Pipeline",
-                "STRIDE Threat Modeling",
-                "SAST, DAST & Dependency",
-                "Kubernetes Enforcement",
+                "Scans on every push",
+                "ML SAST with CodeBERT",
+                "Trivy dependency, image and IaC scans",
+                "ML DAST on a staging cluster",
+                "Kyverno policy checks",
+                "OWASP Top 10 mapping",
               ].map((item) => (
                 <p key={item} className="flex items-center gap-2">
                   <CheckCircle2 size={14} className="text-[var(--accent-blue)]" />
                   {item}
                 </p>
               ))}
-            </div>
-            <div className="mt-10 border-t border-[var(--border-subtle)] pt-6 text-[var(--text-secondary)] text-sm">
-              <p className="italic">
-                “The shift-left security approach provided by CloudSentinel reduced our vulnerability remediation time
-                by 65%.”
-              </p>
-              <p className="mt-2 text-xs">Hammad Ur Rehman · CISO, NexusScale Systems</p>
             </div>
           </div>
         </div>
