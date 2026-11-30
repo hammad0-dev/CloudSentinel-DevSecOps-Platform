@@ -20,9 +20,9 @@ export default function ImageScanResults() {
     return () => { active = false; };
   }, [id, executionId]);
   const back = executionId ? `/projects/${id}/executions/${executionId}/report` : "/cicd";
-  if (!executionId) return <div className="card p-8">Open container image results from an execution report. <Link className="text-[var(--accent-green)]" to="/cicd">Pipeline history</Link></div>;
+  if (!executionId) return <div className="card p-8">Open container image results from an execution report. <Link className="text-[var(--accent)]" to="/cicd">Pipeline history</Link></div>;
   if (loading) return <div className="card p-8 flex gap-3"><Loader2 className="animate-spin" />Loading image scan…</div>;
-  if (error) return <div className="card p-8">{error} <Link className="text-[var(--accent-green)]" to={back}>Back</Link></div>;
+  if (error) return <div className="card p-8">{error} <Link className="text-[var(--accent)]" to={back}>Back</Link></div>;
   const v = imageScanView(report);
   return (
     <div className="space-y-6">

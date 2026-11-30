@@ -50,7 +50,7 @@ function PolicyEditor({ secret, projectId, onSaved, onCancel }) {
       {own ? <button className="secondary-btn text-xs" disabled={busy} onClick={() => save(true)}>Clear</button> : null}
       <button className="secondary-btn text-xs" disabled={busy} onClick={onCancel}>Cancel</button>
     </div>
-    {error ? <p role="alert" className="text-xs text-red-300">{error}</p> : null}
+    {error ? <p role="alert" className="text-xs text-[var(--bad-text)]">{error}</p> : null}
   </div>;
 }
 
@@ -96,7 +96,7 @@ export function RotateDialog({ secret, projectId, onClose, onDone }) {
           ? "A new random value is written for each key in AWS Secrets Manager, the External Secrets Operator is asked to sync now, and the deployments that use the secret are restarted."
           : "A new random value is written for each key of the Kubernetes Secret, and the deployments that use the secret are restarted."}</p>
         <p className="text-sm">{secret.keysCount} key{secret.keysCount === 1 ? "" : "s"} · used by {secret.usedBy?.length ? [...new Set(secret.usedBy.map((u) => u.deployment))].join(", ") : "no deployment"}. Anything outside the cluster that uses the old value stops working.</p>
-        {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-[var(--bad-text)]">{error}</p> : null}
         <div className="flex justify-end gap-2"><button className="secondary-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="danger-btn" disabled={busy} onClick={rotate}>{busy ? "Rotating…" : "Rotate now"}</button></div>
       </> : <>
         <p role="status" className="text-sm tone-ok font-semibold">Rotated {when(result.rotatedAt)} by {result.rotatedBy}</p>
@@ -151,7 +151,7 @@ export function AddSecretDialog({ projectId, create, onClose, onCreated }) {
           <label>Rotate every <input className="input w-20 inline-block" type="number" min="1" max="3650" value={rotationDays} onChange={(e) => setRotationDays(e.target.value)} aria-label="Rotation days" /> days</label>
           <label>Expires <input className="input w-40 inline-block" type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} aria-label="Expiry date" /></label>
         </div>
-        {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-[var(--bad-text)]">{error}</p> : null}
         <div className="flex justify-end gap-2"><button type="button" className="secondary-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="primary-btn" disabled={busy || !name || !rows.some((r) => r.key.trim() && r.value)}>{busy ? "Saving…" : "Save secret"}</button></div>
       </form>}
     </div>
@@ -187,7 +187,7 @@ export function Members({ projectId, canManage }) {
   const add = async (e) => { e.preventDefault(); setBusy(true); setError(""); try { await api.post(`/secrets/projects/${projectId}/members`, { email }); setEmail(""); setRev((n) => n + 1); } catch (err) { setError(errorText(err, "Member could not be added")); } finally { setBusy(false); } };
   const remove = async (id) => { setBusy(true); try { await api.delete(`/secrets/projects/${projectId}/members/${id}`); setRev((n) => n + 1); } catch (err) { setError(errorText(err, "Member could not be removed")); } finally { setBusy(false); } };
   return <Card title="Read-only members" subtitle="Members see this page with every value masked; they cannot rotate or change policies">
-    {error ? <p role="alert" className="text-sm text-red-300 mb-2">{error}</p> : null}
+    {error ? <p role="alert" className="text-sm text-[var(--bad-text)] mb-2">{error}</p> : null}
     {!data ? (error ? null : <Loading label="Loading members…" rows={1} />) : <Table label="Members" rows={data.members} rowKey={(m) => m.userId} empty="No members: only you (and platform admins) can open these secrets." columns={[
       { key: "name", label: "Name" }, { key: "email", label: "Email", render: (m) => m.email || "—" }, { key: "addedAt", label: "Added", render: (m) => when(m.addedAt) },
       ...(canManage ? [{ key: "x", label: "", render: (m) => <button className="secondary-btn text-xs inline-flex items-center gap-1" disabled={busy} onClick={() => remove(m.userId)}><UserMinus size={12} aria-hidden />Remove</button> }] : []),
@@ -251,9 +251,9 @@ export default function SecretsManagement() {
           <span className="text-[var(--text-secondary)]">{data.clusterType}{data.context ? ` · ${data.context}` : ""} · observed {when(data.observedAt)}</span>
           {data.reason ? <span className="text-[var(--text-secondary)]">· {data.reason}</span> : null}
         </div>
-        {warnings.length ? <div role="alert" className="card p-4 border-amber-500/40 space-y-1"><p className="font-semibold text-sm flex items-center gap-2"><AlertTriangle size={15} className="tone-warn" aria-hidden />Needs attention before expiry</p>
+        {warnings.length ? <div role="alert" className="card p-4 border-[color-mix(in_srgb,var(--warn)_40%,transparent)] space-y-1"><p className="font-semibold text-sm flex items-center gap-2"><AlertTriangle size={15} className="tone-warn" aria-hidden />Needs attention before expiry</p>
           <ul className="text-sm space-y-0.5">{warnings.map((w) => <li key={w.key} className={`tone-${w.tone}`}><span className="mono">{w.name}</span>: {w.text}</li>)}</ul></div> : null}
-        {data.policiesAvailable === false ? <p className="card p-3 text-sm text-amber-200">Rotation policies and expiry dates are unavailable: the server's secret-policy tables are missing (npm run migrate:secrets).</p> : null}
+        {data.policiesAvailable === false ? <p className="card p-3 text-sm text-[var(--warn)]">Rotation policies and expiry dates are unavailable: the server's secret-policy tables are missing (npm run migrate:secrets).</p> : null}
         {observed ? <Card title="Secrets" subtitle="Masked list with metadata, rotation, expiry and where each secret is injected">
           <SecretsTable data={data} projectId={projectId} editing={editing} setEditing={setEditing} onSaved={() => setReload((n) => n + 1)} onRotate={setRotating} />
         </Card> : <Empty title={data.status === "not_deployed" ? "Not deployed yet" : "Cluster not reachable"} message={data.status === "not_deployed" ? "The project's namespace does not exist yet, so it has no secrets. Run the pipeline to deploy it." : data.reason || "Secret metadata could not be read."} />}

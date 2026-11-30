@@ -84,7 +84,7 @@ export default function ExecutionReport() {
     </KpiGrid>
     <Card title="Pipeline stages" subtitle="Status and duration as recorded for this run">
       <StageTimeline stages={reportTimeline(merged)} label="Run stages" />
-      {execution.failure_reason && execution.status !== "NEEDS_FIX" ? <p role="alert" className="text-sm text-red-300 mt-3">{execution.failure_reason}</p> : null}
+      {execution.failure_reason && execution.status !== "NEEDS_FIX" ? <p role="alert" className="text-sm text-[var(--bad-text)] mt-3">{execution.failure_reason}</p> : null}
       <div className="mt-3"><FileSources rows={getFileSources(merged)} /></div>
     </Card>
     {needsFix.length ? <NeedsFixPanel view={{ problems: needsFix, summary: execution.failure_reason || "", instruction: "Fix the file and push again. The next push runs the pipeline again and continues to DAST and Promote when your files are valid." }} /> : null}

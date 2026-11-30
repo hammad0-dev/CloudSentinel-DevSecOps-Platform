@@ -12,10 +12,10 @@ import HistoricalDastDiagnostics from "../components/HistoricalDastDiagnostics";
 import { dastEngineLabel } from "../utils/scanEngine";
 
 const SEV_COLORS = {
-  HIGH:          "border-red-600/40 bg-red-950/20",
-  MEDIUM:        "border-orange-500/40 bg-orange-950/20",
-  LOW:           "border-yellow-500/40 bg-yellow-950/20",
-  INFORMATIONAL: "border-blue-500/40 bg-blue-950/20",
+  HIGH:          "border-[color-mix(in_srgb,var(--sev-high)_40%,transparent)] bg-[color-mix(in_srgb,var(--sev-high)_8%,transparent)]",
+  MEDIUM:        "border-[color-mix(in_srgb,var(--sev-medium)_40%,transparent)] bg-[color-mix(in_srgb,var(--sev-medium)_8%,transparent)]",
+  LOW:           "border-[color-mix(in_srgb,var(--sev-low)_40%,transparent)] bg-[color-mix(in_srgb,var(--sev-low)_8%,transparent)]",
+  INFORMATIONAL: "border-[color-mix(in_srgb,var(--sev-info)_40%,transparent)] bg-[color-mix(in_srgb,var(--sev-info)_8%,transparent)]",
 };
 
 // ml-dast rule findings carry their kind in attack_type / response_details: the CSRF check is a
@@ -119,7 +119,7 @@ export default function DASTResults({ projectId } = {}) {
     return (
       <div className="space-y-6">
         <PageHeader title="DAST Scan Results" subtitle="Dynamic Application Security Testing — ML engine" />
-        <div className="card p-6 border border-red-600/40 text-red-400">
+        <div className="card p-6 border border-[color-mix(in_srgb,var(--bad)_40%,transparent)] text-[var(--bad-text)]">
           <p className="font-semibold mb-1">Failed to load DAST results</p>
           <p className="text-sm">{fetchError}</p>
           <button className="mt-3 secondary-btn text-xs" onClick={load}>Retry</button>
@@ -170,29 +170,29 @@ export default function DASTResults({ projectId } = {}) {
           </button>
         </div>
         {!data?.target_url && (
-          <p className="text-xs text-yellow-400 mt-1">No target URL saved yet: save one before scanning.</p>
+          <p className="text-xs text-[var(--warn)] mt-1">No target URL saved yet: save one before scanning.</p>
         )}
         {data?.target_url && (
-          <p className="text-xs text-green-400 mt-1">Target: <span className="font-mono">{data.target_url}</span></p>
+          <p className="text-xs text-[var(--ok)] mt-1">Target: <span className="font-mono">{data.target_url}</span></p>
         )}
       </div>
 
       {/* Scan status banners */}
       {scanStatus === "RUNNING" && (
-        <div className="card p-3 border border-blue-500/40 text-blue-300 text-sm flex items-center gap-2">
+        <div className="card p-3 border border-[var(--border-strong)] text-[var(--text-secondary)] text-sm flex items-center gap-2">
           <StatusPill tone="run">Running</StatusPill> {dastEngineLabel(latestScan)} scan is running against <span className="font-mono ml-1">{latestScan?.target_url}</span> ; results appear automatically.
         </div>
       )}
       {scanStatus === "FAILED" && (
-        <div className="card p-3 border border-red-600/40 text-red-400 text-sm flex items-center gap-2">
+        <div className="card p-3 border border-[color-mix(in_srgb,var(--bad)_40%,transparent)] text-[var(--bad-text)] text-sm flex items-center gap-2">
           <TriangleAlert size={14} /> Last scan failed{latestScan?.failure_reason ? `: ${latestScan.failure_reason}` : "."} Make sure the target URL is reachable and the DAST engine service is running.
         </div>
       )}
 
       <KpiGrid>
         <Kpi label="Findings" icon={ShieldAlert} value={loading || !latestScan ? null : summary.total ?? allFindings.length} hint={latestScan ? null : "No scan yet"} />
-        <Kpi label="High" value={loading || !latestScan ? null : summary.high ?? 0} tone={summary.high ? "bad" : undefined} />
-        <Kpi label="Medium" value={loading || !latestScan ? null : summary.medium ?? 0} tone={summary.medium ? "warn" : undefined} />
+        <Kpi label="High" value={loading || !latestScan ? null : summary.high ?? 0} tone={summary.high ? "high" : undefined} />
+        <Kpi label="Medium" value={loading || !latestScan ? null : summary.medium ?? 0} tone={summary.medium ? "medium" : undefined} />
         <Kpi label="Low" value={loading || !latestScan ? null : summary.low ?? 0} />
         <Kpi label="Informational" value={loading || !latestScan ? null : summary.informational ?? 0} />
         <Kpi label="Engine" value={dastEngineLabel(latestScan)} hint={latestScan ? latestScan.status : null} />
@@ -277,8 +277,8 @@ export default function DASTResults({ projectId } = {}) {
                       {/* Attack payload */}
                       {f.request_payload && (
                         <div>
-                          <p className="text-xs text-orange-400 uppercase tracking-wide mb-1">Attack Payload</p>
-                          <pre className="bg-[var(--bg-tertiary)] border border-orange-900/40 rounded p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all text-orange-200">{f.request_payload}</pre>
+                          <p className="text-xs text-[var(--sev-high-text)] uppercase tracking-wide mb-1">Attack Payload</p>
+                          <pre className="bg-[var(--bg-tertiary)] border border-[color-mix(in_srgb,var(--sev-high)_28%,transparent)] rounded p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all text-[var(--sev-high-text)]">{f.request_payload}</pre>
                         </div>
                       )}
                       {/* Response evidence */}
@@ -290,11 +290,11 @@ export default function DASTResults({ projectId } = {}) {
                       )}
                       {/* Remediation */}
                       {f.solution && (
-                        <div className="bg-[#0d1a0d] border border-green-900/50 rounded p-3">
-                          <p className="text-xs text-green-400 uppercase tracking-wide mb-1 flex items-center gap-1">
+                        <div className="bg-[var(--bg-canvas)] border border-[color-mix(in_srgb,var(--ok)_30%,transparent)] rounded p-3">
+                          <p className="text-xs text-[var(--ok)] uppercase tracking-wide mb-1 flex items-center gap-1">
                             <ShieldAlert size={11} /> Remediation / Solution
                           </p>
-                          <p className="text-sm text-green-200">{f.solution}</p>
+                          <p className="text-sm text-[var(--ok)]">{f.solution}</p>
                         </div>
                       )}
                       {/* Metadata row */}
@@ -314,7 +314,7 @@ export default function DASTResults({ projectId } = {}) {
                         <div className="bg-[var(--bg-tertiary)] border border-[var(--border-subtle)] rounded p-2">
                           <p className="text-[var(--text-tertiary)] mb-1">CWE</p>
                           {f.cwe_id ? (
-                            <a href={"https://cwe.mitre.org/data/definitions/" + f.cwe_id + ".html"} target="_blank" rel="noreferrer" className="font-mono text-[var(--accent-blue)] hover:text-blue-300 underline">
+                            <a href={"https://cwe.mitre.org/data/definitions/" + f.cwe_id + ".html"} target="_blank" rel="noreferrer" className="font-mono text-[var(--accent-blue)] hover:text-[var(--text-primary)] underline">
                               CWE-{f.cwe_id} ↗
                             </a>
                           ) : <p className="font-mono text-[var(--text-tertiary)]">—</p>}
@@ -335,7 +335,7 @@ export default function DASTResults({ projectId } = {}) {
           Last scan: {new Date(latestScan.completed_at || latestScan.started_at).toLocaleString()} ·
           Target: <span className="font-mono">{latestScan.target_url}</span> ·
           Engine: {dastEngineLabel(latestScan)} ·
-          Status: <span className={scanStatus === "COMPLETED" ? "text-green-400" : scanStatus === "FAILED" ? "text-red-400" : "text-yellow-400"}>{latestScan.status}</span>
+          Status: <span className={scanStatus === "COMPLETED" ? "text-[var(--ok)]" : scanStatus === "FAILED" ? "text-[var(--bad-text)]" : "text-[var(--warn)]"}>{latestScan.status}</span>
         </p>
       )}
     </div>

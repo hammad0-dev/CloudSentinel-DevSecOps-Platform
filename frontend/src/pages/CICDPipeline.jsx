@@ -19,12 +19,12 @@ export const FLOW = "SAST → Dependency → IaC → DAST → Promote";
 // NEEDS FIX panel: file, line, exact error and how to fix it; "fix the file and push again".
 export function NeedsFixPanel({ view }) {
   if (!view) return null;
-  return <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
-    <div className="font-bold text-amber-300 mb-2 flex items-center gap-2"><FileWarning size={16} aria-hidden />NEEDS FIX: a file in your repository must be fixed</div>
+  return <div role="alert" className="rounded-lg border border-[color-mix(in_srgb,var(--warn)_40%,transparent)] bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] p-4 text-sm">
+    <div className="font-bold text-[var(--warn)] mb-2 flex items-center gap-2"><FileWarning size={16} aria-hidden />NEEDS FIX: a file in your repository must be fixed</div>
     {view.problems.length ? <ul className="space-y-2">{view.problems.map((p, i) => <li key={i} className="rounded-md bg-black/20 p-2">
-      <div><span className="font-mono text-amber-200">{p.location}</span>: <span className="text-red-300">{p.error}</span></div>
-      {p.hint && <div className="text-[#cbd5e1] mt-1">How to fix: {p.hint}</div>}
-    </li>)}</ul> : <p className="text-red-300">{view.summary}</p>}
+      <div><span className="font-mono text-[var(--warn)]">{p.location}</span>: <span className="text-[var(--bad-text)]">{p.error}</span></div>
+      {p.hint && <div className="text-[var(--text-secondary)] mt-1">How to fix: {p.hint}</div>}
+    </li>)}</ul> : <p className="text-[var(--bad-text)]">{view.summary}</p>}
     <p className="mt-2 font-semibold">{view.instruction}</p>
   </div>;
 }
@@ -32,7 +32,7 @@ export function NeedsFixPanel({ view }) {
 // Which files the run used (the repository's own or generated).
 export function FileSources({ rows }) {
   if (!rows.length) return null;
-  return <div className="flex flex-wrap gap-2 text-xs">{rows.map((r) => <span key={r.file} className={`px-2 py-0.5 rounded border ${r.source === "generated" ? "bg-purple-500/10 border-purple-500/30 text-purple-300" : r.source === "existing" ? "bg-gray-500/10 border-gray-500/30 text-gray-300" : "bg-[#111827] border-[#1e2d4a] text-[#64748b]"}`}>{r.file}: {r.source === "existing" ? "existing (your file)" : r.source}</span>)}</div>;
+  return <div className="flex flex-wrap gap-2 text-xs">{rows.map((r) => <span key={r.file} className={`px-2 py-0.5 rounded border ${r.source === "generated" ? "bg-[var(--accent-soft)] border-[color-mix(in_srgb,var(--accent)_40%,transparent)] text-[var(--accent)]" : r.source === "existing" ? "bg-transparent border-[var(--border)] text-[var(--text-secondary)]" : "bg-[var(--bg-tertiary)] border-[var(--border-subtle)] text-[var(--text-tertiary)]"}`}>{r.file}: {r.source === "existing" ? "existing (your file)" : r.source}</span>)}</div>;
 }
 
 // The timeline rows of one run: report stages + the DAST test environment + Promote, linked to their results.
@@ -123,7 +123,7 @@ export default function CICDPipeline() {
               <StageTimeline stages={timelineStages({ pipeline: latest, report, deployment: deployInfo, projectId })} />
               {!report ? <p className="text-xs text-[var(--text-tertiary)]">Stage durations and finding counts are unavailable: the execution report could not be loaded.</p> : null}
               <NeedsFixPanel view={needsFixView(latest)} />
-              {latest.failure_reason && latest.status !== "NEEDS_FIX" ? <p role="alert" className="text-sm text-red-300">{latest.failure_reason}</p> : null}
+              {latest.failure_reason && latest.status !== "NEEDS_FIX" ? <p role="alert" className="text-sm text-[var(--bad-text)]">{latest.failure_reason}</p> : null}
               <FileSources rows={fileSourcesView(latest, deployInfo)} />
               {deployInfo?.staging_url && deployInfo.status === "SUCCESS" ? <StagingAccess projectId={projectId} appName={deployInfo.app_name} stagingUrl={deployInfo.staging_url} /> : null}
             </div>
@@ -133,7 +133,7 @@ export default function CICDPipeline() {
         <Card title="Run history" subtitle="Last 20 executions">
           <Table label="Run history" rows={pipelines} columns={[
             { key: "id", label: "Run", render: (p) => <span className="mono">#{p.id}</span> },
-            { key: "status", label: "Status", render: (p) => { const s = runStatus(p.status); return <div className="space-y-1"><StatusPill tone={s.tone}>{s.label}</StatusPill>{p.failure_reason ? <p className={`text-xs max-w-md ${p.status === "NEEDS_FIX" ? "text-amber-300" : "text-red-300"}`}>{p.failure_reason}</p> : null}</div>; } },
+            { key: "status", label: "Status", render: (p) => { const s = runStatus(p.status); return <div className="space-y-1"><StatusPill tone={s.tone}>{s.label}</StatusPill>{p.failure_reason ? <p className={`text-xs max-w-md ${p.status === "NEEDS_FIX" ? "text-[var(--warn)]" : "text-[var(--bad-text)]"}`}>{p.failure_reason}</p> : null}</div>; } },
             { key: "stages", label: "Stages passed", render: (p) => { const done = visibleCompletedStages(p.stages_completed); return done.length ? <span className="flex flex-wrap gap-1">{done.map((s) => <span key={s} className="pill pill-muted">{s}</span>)}</span> : "—"; } },
             { key: "trigger", label: "Trigger", render: (p) => p.triggered_by || "—" },
             { key: "started", label: "Started", render: (p) => when(p.started_at) },

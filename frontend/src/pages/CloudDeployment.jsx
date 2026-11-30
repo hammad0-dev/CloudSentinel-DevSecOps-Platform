@@ -23,7 +23,7 @@ export function NetworkPanel({ network, projectId }) {
         {network.subnets.map((s) => <tr key={s.id}><td>{s.tier} subnet</td><td className="font-mono whitespace-nowrap">{s.id}</td><td>{s.cidr} • {s.zone} • {s.state} • Auto public IP: {s.publicIpOnLaunch ? "Enabled" : "Disabled"}</td></tr>)}
         {network.internetGateways.map((g) => <tr key={g.id}><td>Internet gateway</td><td className="font-mono whitespace-nowrap">{g.id}</td><td>Attached to this VPC</td></tr>)}
         {network.routeTables.map((r) => <tr key={r.id}><td>{routeTableLabel(r, network)}</td><td className="font-mono whitespace-nowrap">{r.id}</td><td>{r.routes.map((x) => `${x.destination} → ${x.target} (${x.state})`).join("; ")}<br />Subnet associations: {r.subnets.join(", ") || "None"}</td></tr>)}
-        {network.securityGroups.map((s) => <tr key={s.id}><td className="max-w-xs break-words">Security group<br /><span className="text-sm text-slate-400 break-all">{s.name}</span></td><td className="font-mono whitespace-nowrap">{s.id}</td><td>{s.status}</td></tr>)}
+        {network.securityGroups.map((s) => <tr key={s.id}><td className="max-w-xs break-words">Security group<br /><span className="text-sm text-[var(--text-secondary)] break-all">{s.name}</span></td><td className="font-mono whitespace-nowrap">{s.id}</td><td>{s.status}</td></tr>)}
         {network.flowLogs.map((f) => <tr key={f.id}><td>Flow Log</td><td className="font-mono whitespace-nowrap">{f.id}</td><td>{f.status} • Delivery: {f.delivery} • {f.trafficType} • {f.destinationType}</td></tr>)}
       </tbody></table></div>
     {!network.flowLogs.length && <p className="text-sm mt-2">Flow Logs: Not configured.</p>}

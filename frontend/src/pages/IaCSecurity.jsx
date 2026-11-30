@@ -13,10 +13,10 @@ import liveApi from "../lib/api";
 const SEV_ORDER = { CRITICAL: 1, HIGH: 2, MEDIUM: 3, LOW: 4, UNKNOWN: 5 };
 
 const SEV_COLORS = {
-  CRITICAL: "border-red-600/40 bg-red-950/20",
-  HIGH:     "border-orange-500/40 bg-orange-950/20",
-  MEDIUM:   "border-yellow-500/40 bg-yellow-950/20",
-  LOW:      "border-blue-500/40 bg-blue-950/20",
+  CRITICAL: "border-[color-mix(in_srgb,var(--sev-critical)_40%,transparent)] bg-[color-mix(in_srgb,var(--sev-critical)_8%,transparent)]",
+  HIGH:     "border-[color-mix(in_srgb,var(--sev-high)_40%,transparent)] bg-[color-mix(in_srgb,var(--sev-high)_8%,transparent)]",
+  MEDIUM:   "border-[color-mix(in_srgb,var(--sev-medium)_40%,transparent)] bg-[color-mix(in_srgb,var(--sev-medium)_8%,transparent)]",
+  LOW:      "border-[color-mix(in_srgb,var(--sev-low)_40%,transparent)] bg-[color-mix(in_srgb,var(--sev-low)_8%,transparent)]",
 };
 
 export default function IaCSecurity() {
@@ -115,12 +115,12 @@ export default function IaCSecurity() {
 
       {/* Scan status banner */}
       {scanStatus === "RUNNING" && (
-        <div className="card p-3 border border-blue-500/40 text-blue-300 text-sm flex items-center gap-2">
+        <div className="card p-3 border border-[var(--border-strong)] text-[var(--text-secondary)] text-sm flex items-center gap-2">
           <StatusPill tone="run">Running</StatusPill> IaC scan is running; results appear automatically.
         </div>
       )}
       {scanStatus === "FAILED" && (
-        <div className="card p-3 border border-red-600/40 text-red-400 text-sm flex items-center gap-2">
+        <div className="card p-3 border border-[color-mix(in_srgb,var(--bad)_40%,transparent)] text-[var(--bad-text)] text-sm flex items-center gap-2">
           <TriangleAlert size={14} /> Last scan failed. Check backend logs for details.
         </div>
       )}
@@ -128,8 +128,8 @@ export default function IaCSecurity() {
       <KpiGrid>
         <Kpi label="Findings" icon={FileCode2} value={loading || !latestScan ? null : summary.total ?? allFindings.length} hint={!latestScan ? "No scan yet" : summary.rawRecords > summary.total ? `${summary.rawRecords} scanner records, ${summary.rawRecords - summary.total} duplicates merged` : null} />
         <Kpi label="Files with findings" value={loading || !latestScan ? null : summary.files ?? filesScanned} />
-        <Kpi label="Critical" icon={ShieldAlert} value={loading || !latestScan ? null : summary.critical ?? 0} tone={summary.critical ? "bad" : undefined} />
-        <Kpi label="High" value={loading || !latestScan ? null : summary.high ?? 0} tone={summary.high ? "warn" : undefined} />
+        <Kpi label="Critical" icon={ShieldAlert} value={loading || !latestScan ? null : summary.critical ?? 0} tone={summary.critical ? "critical" : undefined} />
+        <Kpi label="High" value={loading || !latestScan ? null : summary.high ?? 0} tone={summary.high ? "high" : undefined} />
         <Kpi label="Medium" value={loading || !latestScan ? null : summary.medium ?? 0} />
         <Kpi label="Low" value={loading || !latestScan ? null : summary.low ?? 0} />
       </KpiGrid>
@@ -207,10 +207,10 @@ export default function IaCSecurity() {
                       </div>
                       {f.resolution && (
                         <div className="bg-[color-mix(in_srgb,var(--ok)_8%,transparent)] border border-[color-mix(in_srgb,var(--ok)_35%,transparent)] rounded p-3">
-                          <p className="text-xs text-green-400 uppercase tracking-wide mb-1 flex items-center gap-1">
+                          <p className="text-xs text-[var(--ok)] uppercase tracking-wide mb-1 flex items-center gap-1">
                             <ShieldAlert size={11} /> Remediation
                           </p>
-                          <p className="text-sm text-green-200">{f.resolution}</p>
+                          <p className="text-sm text-[var(--ok)]">{f.resolution}</p>
                         </div>
                       )}
                       <div className="grid md:grid-cols-3 gap-3 text-xs">
@@ -232,7 +232,7 @@ export default function IaCSecurity() {
                           href={`https://avd.aquasec.com/misconfig/${f.misconfig_id.toLowerCase()}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-xs text-[var(--accent-blue)] hover:text-blue-300 underline"
+                          className="text-xs text-[var(--accent-blue)] hover:text-[var(--text-primary)] underline"
                         >
                           View Aqua AVD Rule Docs ↗
                         </a>
@@ -250,7 +250,7 @@ export default function IaCSecurity() {
       {latestScan && (
         <p className="text-xs text-[var(--text-tertiary)] text-right">
           Last scan: {new Date(latestScan.completed_at || latestScan.started_at).toLocaleString()} ·
-          Status: <span className={scanStatus === "COMPLETED" ? "text-green-400" : scanStatus === "FAILED" ? "text-red-400" : "text-yellow-400"}>{latestScan.status}</span>
+          Status: <span className={scanStatus === "COMPLETED" ? "text-[var(--ok)]" : scanStatus === "FAILED" ? "text-[var(--bad-text)]" : "text-[var(--warn)]"}>{latestScan.status}</span>
         </p>
       )}
     </div>

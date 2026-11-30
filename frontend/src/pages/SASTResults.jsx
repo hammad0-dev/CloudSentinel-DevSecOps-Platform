@@ -96,12 +96,12 @@ export default function SASTResults({ projectId } = {}) {
       .join("");
 
     return `<!doctype html><html><head><meta charset="utf-8" /><title>SAST Report</title><style>
-      body { font-family: Inter, system-ui, sans-serif; background:#0f1412; color:#e7efe9; margin:24px; }
-      h1,h2 { margin:0 0 8px; } .muted { color:#a9b4ad; }
-      .card { background:#1a211e; border:1px solid #2f3934; border-radius:8px; padding:14px; margin:14px 0; }
+      body { font-family: Inter, system-ui, sans-serif; background:#000000; color:#ffffff; margin:24px; }
+      h1,h2 { margin:0 0 8px; } .muted { color:#a3a3a3; }
+      .card { background:#181818; border:1px solid #272727; border-radius:8px; padding:14px; margin:14px 0; }
       .grid { display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap:10px; }
-      .kpi { background:#232b27; border:1px solid #3a4740; border-radius:8px; padding:10px; }
-      table { width:100%; border-collapse: collapse; font-size:13px; } th, td { border:1px solid #2f3934; padding:8px; text-align:left; } th { background:#232b27; }
+      .kpi { background:#1f1f1f; border:1px solid #313131; border-radius:8px; padding:10px; }
+      table { width:100%; border-collapse: collapse; font-size:13px; } th, td { border:1px solid #272727; padding:8px; text-align:left; } th { background:#1f1f1f; }
     </style></head><body>
       <h1>CloudSentinel SAST Report</h1>
       <p class="muted">Generated at: ${new Date(report.generatedAt || Date.now()).toLocaleString()}</p>
@@ -151,14 +151,14 @@ export default function SASTResults({ projectId } = {}) {
     return (
       <div className="space-y-6">
         <PageHeader title="SAST results" subtitle="Error loading results" />
-        <div className="card p-6 border border-red-600/60 bg-red-950/20">
-          <p className="text-red-400 font-semibold text-lg mb-1">Failed to load scan results</p>
+        <div className="card p-6 border border-[color-mix(in_srgb,var(--bad)_60%,transparent)] bg-[color-mix(in_srgb,var(--bad)_8%,transparent)]">
+          <p className="text-[var(--bad-text)] font-semibold text-lg mb-1">Failed to load scan results</p>
           {fetchError.status && (
-            <p className="text-red-300 text-sm mb-1">
+            <p className="text-[var(--bad-text)] text-sm mb-1">
               HTTP Status: <span className="font-mono">{fetchError.status}</span>
             </p>
           )}
-          <p className="text-red-300 text-sm font-mono break-all">{fetchError.message}</p>
+          <p className="text-[var(--bad-text)] text-sm font-mono break-all">{fetchError.message}</p>
           <p className="text-[var(--text-tertiary)] text-xs mt-3">Check the browser DevTools Console and Network tab for the full error details.</p>
           <button className="primary-btn mt-4" onClick={load}>Retry</button>
         </div>
@@ -185,7 +185,7 @@ export default function SASTResults({ projectId } = {}) {
       />
       <KpiGrid>
         <Kpi label="Total findings" value={loading ? null : data.summary.total ?? data.vulnerabilities.length} />
-        <Kpi label="Critical" value={loading ? null : data.summary.critical || 0} tone={data.summary.critical ? "bad" : undefined} />
+        <Kpi label="Critical" value={loading ? null : data.summary.critical || 0} tone={data.summary.critical ? "critical" : undefined} />
         <Kpi label="High" value={loading ? null : data.summary.major || 0} tone={data.summary.major ? "warn" : undefined} />
         <Kpi label="Medium / low" value={loading ? null : data.summary.minor || 0} />
         <Kpi label="Engine" value={sastEngineLabel(data.engine)} />
@@ -237,10 +237,10 @@ export default function SASTResults({ projectId } = {}) {
                       </div>
                       <div className="flex items-center gap-3 text-xs">
                         <span className={`px-2 py-1 rounded font-semibold ${
-                          (v.severity || "").toUpperCase() === "CRITICAL" ? "bg-red-900/60 text-red-300" :
-                          (v.severity || "").toUpperCase() === "MAJOR" ? "bg-orange-900/60 text-orange-300" :
-                          (v.severity || "").toUpperCase() === "MINOR" ? "bg-yellow-900/60 text-yellow-300" :
-                          "bg-slate-700 text-slate-300"
+                          (v.severity || "").toUpperCase() === "CRITICAL" ? "bg-[color-mix(in_srgb,var(--sev-critical)_22%,transparent)] text-[var(--sev-critical-text)]" :
+                          (v.severity || "").toUpperCase() === "MAJOR" ? "bg-[color-mix(in_srgb,var(--sev-high)_20%,transparent)] text-[var(--sev-high-text)]" :
+                          (v.severity || "").toUpperCase() === "MINOR" ? "bg-[color-mix(in_srgb,var(--sev-medium)_18%,transparent)] text-[var(--sev-medium-text)]" :
+                          "bg-[var(--bg-hover)] text-[var(--text-secondary)]"
                         }`}>
                           {v.severity || "INFO"}
                         </span>
@@ -250,7 +250,7 @@ export default function SASTResults({ projectId } = {}) {
                             href={ruleDocLink(v.rule).href}
                             target="_blank"
                             rel="noreferrer"
-                            className="ml-auto text-[var(--accent-blue)] hover:text-blue-300 underline"
+                            className="ml-auto text-[var(--accent-blue)] hover:text-[var(--text-primary)] underline"
                           >
                             {ruleDocLink(v.rule).label}
                           </a>
