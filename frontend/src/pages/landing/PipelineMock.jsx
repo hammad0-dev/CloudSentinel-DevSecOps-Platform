@@ -7,10 +7,9 @@ import { CheckCircle, Circle, CircleNotch, GitBranch, Globe } from "@phosphor-ic
 const STAGES = [
   { name: "SAST", tool: "ml-sast v3, CodeBERT ensemble", gate: "No CRITICAL or HIGH code findings" },
   { name: "Dependency", tool: "Trivy, SBOM", gate: "No blocking dependency vulnerabilities" },
-  { name: "IaC and secrets", tool: "Trivy config and secret scan", gate: "No committed secrets" },
-  { name: "Test environment", tool: "Minikube, Kyverno dry run", gate: "Kubernetes policies pass" },
+  { name: "IaC", tool: "Trivy config and secret scan", gate: "No committed secrets" },
+  { name: "Test environment", tool: "Image scan, Kyverno, Minikube", gate: "Image and Kubernetes policies pass" },
   { name: "DAST", tool: "ml-dast v4 on the running app", gate: "No blocking findings on staging" },
-  { name: "Governance", tool: "OWASP Top 10 and CIS mapping", gate: "Evidence recorded for the run" },
   { name: "Promote", tool: "AWS EKS, generated Terraform", gate: "Architecture confirmed by the owner" },
 ];
 const DONE = STAGES.length;
@@ -55,7 +54,7 @@ export default function PipelineMock() {
   return (
     <figure ref={ref} className="lp-card mx-auto w-full max-w-5xl rounded-3xl p-4 text-left">
       <figcaption className="sr-only">
-        Example pipeline run: SAST, Dependency, IaC and secrets, Test environment, DAST, Governance and Promote to AWS EKS.
+        Example pipeline run: SAST, Dependency, IaC, Test environment, DAST and Promote to AWS EKS.
       </figcaption>
       <div aria-hidden="true">
         <div className="flex flex-wrap items-center justify-between gap-3 px-2 pb-4">
