@@ -45,6 +45,12 @@ function config(env = process.env) {
     createShared: !OFF.test(String(env.AUTO_DEPLOY_CREATE_SHARED ?? '').trim()),
     sharedHourlyCost: positive(env.SHARED_ENV_HOURLY_COST, 0.53, 50),
     sharedIdleMinutes: int(env.AUTO_DEPLOY_SHARED_IDLE_MINUTES, 30, 5, 1440),
+    // AWS profiles whose sign-in is checked before each step (awsLogin.js): the project Terraform (engine) and the
+    // Promote push; the shared stack and the EKS kubectl calls use shared.profile (cluster creator = admin).
+    infraProfile: /^[A-Za-z0-9_-]{1,64}$/.test(env.INFRA_AWS_PROFILE || '') ? env.INFRA_AWS_PROFILE : 'cloudsentinel-dev',
+    promoteProfile: [env.PROMOTE_AWS_PROFILE, env.INFRA_AWS_PROFILE].find(v => /^[A-Za-z0-9_-]{1,64}$/.test(v || '')) || 'cloudsentinel-dev',
+    // false: skip the sign-in checks (tests, or a machine with long-lived credentials). Default on.
+    checkLogin: !OFF.test(String(env.AUTO_DEPLOY_CHECK_LOGIN ?? '').trim()),
     shared: {
       tfDir: env.SHARED_ENV_TF_DIR || path.join(__dirname, '../../../terraform/environments/aws-demo'),
       varFiles: String(env.SHARED_ENV_VAR_FILES || 'aws-demo.tfvars,local.tfvars').split(',').map(s => s.trim()).filter(f => /^[A-Za-z0-9._-]+\.tfvars$/.test(f)),

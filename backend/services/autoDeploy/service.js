@@ -20,6 +20,7 @@ const { templates, outcomeOf } = require('./emails');
 const { estimate, withinCap } = require('./cost');
 const { requiredStages, SUCCESS } = require('../promoteStage');
 const { namespaceFor } = require('./kube');
+const { loginProblem } = require('./awsLogin');
 
 // code: a stable reason for the Cloud page (SHARED_ENV_DOWN, RUN_NOT_ELIGIBLE, LINK_UNUSABLE, COST_CAP, NOT_OWNER).
 const fail = (message, status = 409, code = undefined) => Object.assign(new Error(message), { safe: true, status, ...(code ? { code } : {}) });
@@ -32,6 +33,34 @@ const principalFor = ownerId => `auto-deploy:user-${ownerId}`;
 const architectureKey = c => `${c?.architecture || 'unknown'}|${(c?.components || []).map(x => x.name).sort().join(',')}|${c?.database || 'none'}`.slice(0, 300);
 const LIVE_URL = /^http:\/\/[a-z0-9.-]{4,253}(:[0-9]{1,5})?$/;
 const stagesOf = execution => String(execution?.stages_completed || '').split(',').map(s => s.trim()).filter(Boolean);
+// Problems an operator must fix by hand before the automatic flow can continue (email "action needed" to admins).
+const ACTION_CODES = new Set(['AWS_LOGIN_EXPIRED', 'AWS_LOGIN_UNCHECKED', 'SHARED_ENV_UNREACHABLE', 'SHARED_ENV_BUSY', 'SHARED_ENV_UNCHECKED', 'LOCAL_TFVARS_MISSING']);
+const LOGIN_CODES = new Set(['AWS_LOGIN_EXPIRED', 'AWS_LOGIN_UNCHECKED']);
+
+// Creation progress for the Cloud and CI/CD pages: plan -> checks -> apply -> platform install (shared environment;
+// skipped when it was already running) -> deploy the app -> waiting for the load balancer. Pure; from the status API.
+const STEPS = [
+  ['plan', 'Plan'], ['checks', 'Checks (Trivy, plan policy, cost cap)'], ['apply', 'Apply'], ['platform', 'Platform install'],
+  ['deploy', 'Deploy the app'], ['load_balancer', 'Waiting for load balancer'],
+];
+const SHARED_STEP = { plan: 'plan', checks: 'checks', apply: 'apply', platform: 'platform', wait: 'platform' };
+function progressOf({ deployment: d, sharedEnvironment: sh } = {}) {
+  if (!d || !['DEPLOYING', 'ACTIVE', 'REFUSED'].includes(d.status)) return null;
+  const failed = d.status === 'REFUSED';
+  // Refused before the shared environment started (preflight: sign-in, local.tfvars, unreachable cluster).
+  const preflight = !d.sharedEnv && /shared EKS|AWS sign-in|local\.tfvars/i.test(String(d.error || ''));
+  const sharedSteps = ['creating', 'created'].includes(d.sharedEnv) || preflight;
+  let current;
+  if (d.status === 'ACTIVE') current = d.liveUrl ? null : 'load_balancer';
+  else if (d.sharedEnv === 'creating') current = (['CREATING', 'FAILED'].includes(sh?.state) ? SHARED_STEP[sh.phase] : null) || (['READY', 'EXTERNAL'].includes(sh?.state) ? 'deploy' : 'plan');
+  else current = preflight ? 'plan' : 'deploy';
+  const order = STEPS.map(([k]) => k), at = current ? order.indexOf(current) : order.length;
+  const steps = STEPS.map(([key, label], i) => {
+    if (i < 4 && !sharedSteps) return { key, label, state: 'skipped', note: 'shared environment already running' };
+    return { key, label, state: i < at ? 'done' : i === at ? (failed ? 'failed' : 'current') : 'pending' };
+  });
+  return { steps, current, failed, detail: failed ? d.error || null : null };
+}
 
 // A run passed every gate when it COMPLETED and every required stage (SAST, Dependency, IaC, Deploy incl. the image
 // scan, DAST, and Active DAST when enabled) is recorded as completed. Anything else is refused.
@@ -113,7 +142,28 @@ class AutoDeploy {
         health: active || deployment.health_status ? { status: deployment.health_status || 'pending', checkedAt: deployment.health_checked_at || null, detail: deployment.health_detail || (deployment.live_url ? null : 'waiting for the load balancer address') } : null,
         sharedEnv: deployment.shared_env || null },
       sharedEnvironment,
+      progress: deployment ? progressOf({ deployment: { status: deployment.status, sharedEnv: deployment.shared_env || null, liveUrl: this.safeLiveUrl(deployment.live_url), error: deployment.last_error }, sharedEnvironment }) : null,
     };
+  }
+
+  // AWS sign-in of every profile a step needs (awsLogin.js); throws a safe error with code AWS_LOGIN_*. kubectl on
+  // EKS authenticates with the shared (admin) profile, the project Terraform with INFRA_AWS_PROFILE, Promote with
+  // PROMOTE_AWS_PROFILE.
+  async checkLogin(kind) {
+    if (!this.login) return;
+    const p = { deploy: [this.cfg.shared?.profile, this.cfg.infraProfile, this.cfg.promoteProfile], destroy: [this.cfg.shared?.profile, this.cfg.infraProfile] }[kind];
+    await this.login.check([...new Set((p || []).filter(Boolean))]);
+  }
+  // "Action needed" to the administrators (hourly per code), for the problems only an operator can fix.
+  async actionNeeded(code, reason, now = this.now()) {
+    await this.notifyAdmins('action-needed', `action-needed:${code}:${Math.floor(now / 3600e3)}`, templates.actionNeeded({ code, reason, at: new Date(now) }));
+  }
+  // A raw provider/CLI sign-in error ("ExpiredToken ...") becomes "AWS sign-in needed: aws login --profile ...".
+  friendly(reason, kind = 'deploy') {
+    const text = String(reason || '');
+    if (/aws login --profile/.test(text)) return text;
+    const p = { deploy: [this.cfg.shared?.profile, this.cfg.infraProfile, this.cfg.promoteProfile], destroy: [this.cfg.shared?.profile, this.cfg.infraProfile] }[kind];
+    return loginProblem(text, [...new Set((p || []).filter(Boolean))]) || text;
   }
 
   // ---- after every pipeline run: (c) to the owner; then (a), or the automatic deployment, for auto-mode projects ---
@@ -297,11 +347,19 @@ class AutoDeploy {
   // (shared environment) -> plan -> cost cap -> system approval -> apply -> promote
   async deploy(project, deployment, executionId, { automatic = false } = {}) {
     const principal = principalFor(project.user_id), id = deployment.id;
+    // Fail fast on an expired sign-in, before anything is planned or created.
+    try { await this.checkLogin('deploy'); }
+    catch (e) {
+      const reason = e.safe ? e.message : 'could not check the AWS sign-in; nothing was changed';
+      await this.actionNeeded(e.code || 'AWS_LOGIN_UNCHECKED', reason);
+      return this.refuse(project, id, reason, automatic);
+    }
     if (this.sharedAuto()) {
       try { await this.ensureShared(project, deployment); }
       catch (e) {
         const reason = e.safe ? e.message : 'the shared EKS environment could not be created';
-        if (e.code === 'SHARED_ENV_FAILED') await this.notifyAdmins('shared-failed', `shared-failed:${id}`, templates.sharedFailed({ reason, at: new Date(this.now()) }));
+        if (ACTION_CODES.has(e.code)) await this.actionNeeded(e.code, reason);
+        else if (e.code === 'SHARED_ENV_FAILED') await this.notifyAdmins('shared-failed', `shared-failed:${id}`, templates.sharedFailed({ reason, at: new Date(this.now()) }));
         return this.refuse(project, id, reason, automatic);
       }
     }
@@ -330,7 +388,8 @@ class AutoDeploy {
     return this.store.deploymentById(id);
   }
 
-  async refuse(project, id, reason, automatic = false) {
+  async refuse(project, id, rawReason, automatic = false) {
+    const reason = this.friendly(rawReason);
     await this.store.updateDeployment(id, { status: 'REFUSED', last_error: reason.slice(0, 400) });
     await this.audit(project.id, { action: 'auto-deploy-refused', reason: reason.slice(0, 400) });
     await this.notifyOwner(project, 'refused', `refused:${id}`, templates.deploymentRefused({ project, reason, automatic }));
@@ -341,7 +400,7 @@ class AutoDeploy {
   // saved state AND in the approved plan), approved by the system for the same owner, then email the owner. If the
   // recovery does not complete, the deployment stays DESTROY_FAILED and the owner and the administrator are told.
   async applyFailed(project, id, error) {
-    const reason = error?.safe ? error.message : 'apply failed';
+    const reason = this.friendly(error?.safe ? error.message : 'apply failed');
     await this.store.updateDeployment(id, { status: 'DESTROYING', destroy_reason: 'recovery', last_error: reason.slice(0, 400) });
     await this.audit(project.id, { action: 'auto-apply', result: 'FAILED', error: reason.slice(0, 400) });
     let recovered = false;
@@ -404,6 +463,7 @@ class AutoDeploy {
     if (open) await this.store.updateDeployment(open.id, { status: 'DESTROYING', destroy_reason: by });
     await this.audit(project.id, { action: 'auto-destroy-start', by, actorId });
     try {
+      await this.checkLogin('destroy'); // nothing is touched while a sign-in is missing
       const ns = namespaceFor(project.id);
       await this.kube.removeServices(ns); // returns only when the project's load balancers are gone
       await this.kube.removeNamespace(ns);
@@ -414,10 +474,13 @@ class AutoDeploy {
       await this.notifyOwner(project, 'destroyed', `destroyed:${open ? open.id : `p${project.id}-${at}`}`, templates.destroyed({ project, reason: by, at, standing: this.autoMode(project) && Boolean(await this.store.confirmation(project.id).catch(() => null)) }));
       return { status: 'DESTROYED' };
     } catch (e) {
-      const reason = e.safe ? e.message : 'unexpected error';
-      if (open) await this.store.updateDeployment(open.id, { status: 'DESTROY_FAILED', last_error: reason.slice(0, 400) });
-      await this.audit(project.id, { action: 'auto-destroy', result: 'FAILED', by, actorId, error: reason.slice(0, 300) });
-      const message = templates.destroyFailed({ project, at: new Date(this.now()), reason });
+      const reason = this.friendly(e.safe ? e.message : 'unexpected error', 'destroy');
+      // A sign-in problem: stay DESTROYING, so the timer retries it once the operator signed in again (the destroy
+      // plan is delete-only and idempotent). Anything else: DESTROY_FAILED.
+      const retry = LOGIN_CODES.has(e.code) || /AWS sign-in needed/.test(reason);
+      if (open) await this.store.updateDeployment(open.id, { status: retry ? 'DESTROYING' : 'DESTROY_FAILED', last_error: reason.slice(0, 400) });
+      await this.audit(project.id, { action: 'auto-destroy', result: retry ? 'WAITING_FOR_SIGN_IN' : 'FAILED', by, actorId, error: reason.slice(0, 300) });
+      const message = templates.destroyFailed({ project, at: new Date(this.now()), reason, retry });
       const key = `destroy-failed:${open ? open.id : project.id}:${Math.floor(this.now() / 3600e3)}`;
       await this.notifyOwner(project, 'destroy-failed', key, message);
       await this.notifyAdmins('destroy-failed', key, message);
@@ -471,7 +534,10 @@ class AutoDeploy {
     await this.checkIdle(now);
     if (this.shared) {
       const r = await this.shared.sweep({ open: (await this.store.openDeployments()).length }).catch(e => ({ destroyed: false, error: e.safe ? e.message : 'unexpected error' }));
-      if (r && r.destroyed === false) await this.notifyAdmins('shared-destroy-failed', `shared-destroy-failed:${Math.floor(now / 3600e3)}`, templates.sharedFailed({ reason: `destroy failed: ${r.error}`, at: new Date(now) }));
+      if (r && r.destroyed === false) {
+        if (ACTION_CODES.has(r.code)) await this.actionNeeded(r.code, `the shared EKS environment is due to be destroyed but cannot be: ${r.error}`, now);
+        else await this.notifyAdmins('shared-destroy-failed', `shared-destroy-failed:${Math.floor(now / 3600e3)}`, templates.sharedFailed({ reason: `destroy failed: ${r.error}`, at: new Date(now) }));
+      }
     }
   }
 
@@ -572,4 +638,4 @@ class AutoDeploy {
   }
 }
 
-module.exports = { AutoDeploy, gateResult, testEnvironment, principalFor, architectureKey, OPEN };
+module.exports = { AutoDeploy, gateResult, testEnvironment, principalFor, architectureKey, progressOf, OPEN, STEPS };

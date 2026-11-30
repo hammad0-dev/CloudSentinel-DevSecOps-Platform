@@ -34,6 +34,7 @@ function world(opts = {}) {
   const runnerCalls = [];
   const runner = {
     async plan() { runnerCalls.push('plan'); return { hash: 'f'.repeat(64), summary: [{ address: 'aws_eks_cluster.this', type: 'aws_eks_cluster', name: 'cloudsentinel-eks', actions: ['create'] }] }; },
+    async checks() { runnerCalls.push('checks'); },
     async apply() { runnerCalls.push('apply'); seen.push({ name: 'shared-apply', gate: applyGate(root).enabled, killFile: fs.existsSync(killFile(root)) }); if (opts.runner?.apply) return opts.runner.apply(kube); kube.up = true; },
     async platform() { runnerCalls.push('platform'); if (opts.runner?.platform) return opts.runner.platform(); },
     async destroyPlan() { runnerCalls.push('destroyPlan'); return { hash: 'e'.repeat(64), summary: [{ address: 'aws_eks_cluster.this', type: 'aws_eks_cluster', name: 'cloudsentinel-eks', actions: ['delete'] }] }; },
@@ -62,7 +63,7 @@ test('Option A: no shared environment running -> created (plan, policy, apply, p
   const r = await w.service.onPipelineFinished({ projectId: 29, executionId: 126 });
   assert.deepEqual([r.started, r.sharedCreating], [true, true]);
   await settle(w.service);
-  assert.deepEqual(w.runnerCalls, ['plan', 'apply', 'platform']);
+  assert.deepEqual(w.runnerCalls, ['plan', 'checks', 'apply', 'platform']);
   assert.equal(during.sharedEnvironment.status, 'creating', 'status API: shared environment: creating');
   assert.equal(during.deployment.sharedEnv, 'creating');
   const d = await w.store.currentDeployment(29);

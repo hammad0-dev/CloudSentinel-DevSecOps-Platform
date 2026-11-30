@@ -1,0 +1,1367 @@
+{
+ "_source": "Resource set of terraform/environments/aws-demo as applied on 2026-11-28 (state backup, addresses, types and names only): the 82 resources of the 2026-11-23 evidence plan (docs/evidence/eks/stage3/shared-plan-summary.txt) plus the 3 aws_cloudwatch_query_definition of security.tf. create: names as known at plan time (name_prefix / computed names are unknown -> null). delete: names as known in a destroy plan. The VPC id is replaced by a fake one; the inline policy carries its new name.",
+ "create": [
+  {
+   "address": "aws_cloudtrail.this",
+   "type": "aws_cloudtrail",
+   "name": "cloudsentinel-trail",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_log_group.trail",
+   "type": "aws_cloudwatch_log_group",
+   "name": "/cloudsentinel/cloudtrail",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_log_metric_filter.unauthorized",
+   "type": "aws_cloudwatch_log_metric_filter",
+   "name": "cloudsentinel-unauthorized-api-calls",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_metric_alarm.unauthorized",
+   "type": "aws_cloudwatch_metric_alarm",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_query_definition.denied_api_calls",
+   "type": "aws_cloudwatch_query_definition",
+   "name": "cloudsentinel/denied-api-calls",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_query_definition.eks_audit_secrets_and_exec",
+   "type": "aws_cloudwatch_query_definition",
+   "name": "cloudsentinel/eks-audit-secrets-and-exec",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_query_definition.vpc_flow_rejects",
+   "type": "aws_cloudwatch_query_definition",
+   "name": "cloudsentinel/vpc-flow-rejects",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_iam_policy.workload_boundary",
+   "type": "aws_iam_policy",
+   "name": "cloudsentinel-workload-boundary",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_iam_role.eso",
+   "type": "aws_iam_role",
+   "name": "cloudsentinel-eso-irsa",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_iam_role.trail_logs",
+   "type": "aws_iam_role",
+   "name": "cloudsentinel-cloudtrail-to-logs",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_iam_role_policy.eso",
+   "type": "aws_iam_role_policy",
+   "name": "read-cloudsentinel-secrets",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_iam_role_policy.trail_logs",
+   "type": "aws_iam_role_policy",
+   "name": "cloudsentinel-write-cloudtrail-log-group",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_kms_alias.security",
+   "type": "aws_kms_alias",
+   "name": "alias/cloudsentinel-security",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_kms_key.security",
+   "type": "aws_kms_key",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket.trail",
+   "type": "aws_s3_bucket",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_lifecycle_configuration.trail",
+   "type": "aws_s3_bucket_lifecycle_configuration",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_ownership_controls.trail",
+   "type": "aws_s3_bucket_ownership_controls",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_policy.trail",
+   "type": "aws_s3_bucket_policy",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_public_access_block.trail",
+   "type": "aws_s3_bucket_public_access_block",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_server_side_encryption_configuration.trail",
+   "type": "aws_s3_bucket_server_side_encryption_configuration",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_versioning.trail",
+   "type": "aws_s3_bucket_versioning",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_sns_topic.alerts",
+   "type": "aws_sns_topic",
+   "name": "cloudsentinel-security-alerts",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_sns_topic_policy.alerts",
+   "type": "aws_sns_topic_policy",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "aws_sns_topic_subscription.email",
+   "type": "aws_sns_topic_subscription",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_cloudwatch_log_group.this[0]",
+   "type": "aws_cloudwatch_log_group",
+   "name": "/aws/eks/cloudsentinel-eks/cluster",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_access_entry.this[\"cluster_creator\"]",
+   "type": "aws_eks_access_entry",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_access_policy_association.this[\"cluster_creator_admin\"]",
+   "type": "aws_eks_access_policy_association",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_addon.before_compute[\"vpc-cni\"]",
+   "type": "aws_eks_addon",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_addon.this[\"coredns\"]",
+   "type": "aws_eks_addon",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_addon.this[\"kube-proxy\"]",
+   "type": "aws_eks_addon",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_addon.this[\"metrics-server\"]",
+   "type": "aws_eks_addon",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_cluster.this[0]",
+   "type": "aws_eks_cluster",
+   "name": "cloudsentinel-eks",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_openid_connect_provider.oidc_provider[0]",
+   "type": "aws_iam_openid_connect_provider",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_policy.cluster_encryption[0]",
+   "type": "aws_iam_policy",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_role.this[0]",
+   "type": "aws_iam_role",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_role_policy_attachment.cluster_encryption[0]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_role_policy_attachment.this[\"AmazonEKSClusterPolicy\"]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group.cluster[0]",
+   "type": "aws_security_group",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group.node[0]",
+   "type": "aws_security_group",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.cluster[\"ingress_nodes_443\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"egress_all\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_10251_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_443\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_4443_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_6443_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_8443_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_9443_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_kubelet\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_nodes_ephemeral\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_self_coredns_tcp\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_self_coredns_udp\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.time_sleep.this[0]",
+   "type": "time_sleep",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_eks_node_group.this[0]",
+   "type": "aws_eks_node_group",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_iam_role.this[0]",
+   "type": "aws_iam_role",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_iam_role_policy_attachment.this[\"AmazonEC2ContainerRegistryReadOnly\"]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_iam_role_policy_attachment.this[\"AmazonEKSWorkerNodePolicy\"]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_iam_role_policy_attachment.this[\"AmazonEKS_CNI_Policy\"]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_launch_template.this[0]",
+   "type": "aws_launch_template",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].module.user_data.null_resource.validate_cluster_service_cidr",
+   "type": "null_resource",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.module.kms.aws_kms_alias.this[\"cluster\"]",
+   "type": "aws_kms_alias",
+   "name": "alias/eks/cloudsentinel-eks",
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.eks.module.kms.aws_kms_key.this[0]",
+   "type": "aws_kms_key",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_cloudwatch_log_group.flow_log[0]",
+   "type": "aws_cloudwatch_log_group",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_default_network_acl.this[0]",
+   "type": "aws_default_network_acl",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_default_route_table.default[0]",
+   "type": "aws_default_route_table",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_default_security_group.this[0]",
+   "type": "aws_default_security_group",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_eip.nat[0]",
+   "type": "aws_eip",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_flow_log.this[0]",
+   "type": "aws_flow_log",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_iam_policy.vpc_flow_log_cloudwatch[0]",
+   "type": "aws_iam_policy",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_iam_role.vpc_flow_log_cloudwatch[0]",
+   "type": "aws_iam_role",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_iam_role_policy_attachment.vpc_flow_log_cloudwatch[0]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_internet_gateway.this[0]",
+   "type": "aws_internet_gateway",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_nat_gateway.this[0]",
+   "type": "aws_nat_gateway",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route.private_nat_gateway[0]",
+   "type": "aws_route",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route.public_internet_gateway[0]",
+   "type": "aws_route",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table.private[0]",
+   "type": "aws_route_table",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table.public[0]",
+   "type": "aws_route_table",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table_association.private[0]",
+   "type": "aws_route_table_association",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table_association.private[1]",
+   "type": "aws_route_table_association",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table_association.public[0]",
+   "type": "aws_route_table_association",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table_association.public[1]",
+   "type": "aws_route_table_association",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_subnet.private[0]",
+   "type": "aws_subnet",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_subnet.private[1]",
+   "type": "aws_subnet",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_subnet.public[0]",
+   "type": "aws_subnet",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_subnet.public[1]",
+   "type": "aws_subnet",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_vpc.this[0]",
+   "type": "aws_vpc",
+   "name": null,
+   "actions": [
+    "create"
+   ]
+  }
+ ],
+ "delete": [
+  {
+   "address": "aws_cloudtrail.this",
+   "type": "aws_cloudtrail",
+   "name": "cloudsentinel-trail",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_log_group.trail",
+   "type": "aws_cloudwatch_log_group",
+   "name": "/cloudsentinel/cloudtrail",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_log_metric_filter.unauthorized",
+   "type": "aws_cloudwatch_log_metric_filter",
+   "name": "cloudsentinel-unauthorized-api-calls",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_metric_alarm.unauthorized",
+   "type": "aws_cloudwatch_metric_alarm",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_query_definition.denied_api_calls",
+   "type": "aws_cloudwatch_query_definition",
+   "name": "cloudsentinel/denied-api-calls",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_query_definition.eks_audit_secrets_and_exec",
+   "type": "aws_cloudwatch_query_definition",
+   "name": "cloudsentinel/eks-audit-secrets-and-exec",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_cloudwatch_query_definition.vpc_flow_rejects",
+   "type": "aws_cloudwatch_query_definition",
+   "name": "cloudsentinel/vpc-flow-rejects",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_iam_policy.workload_boundary",
+   "type": "aws_iam_policy",
+   "name": "cloudsentinel-workload-boundary",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_iam_role.eso",
+   "type": "aws_iam_role",
+   "name": "cloudsentinel-eso-irsa",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_iam_role.trail_logs",
+   "type": "aws_iam_role",
+   "name": "cloudsentinel-cloudtrail-to-logs",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_iam_role_policy.eso",
+   "type": "aws_iam_role_policy",
+   "name": "read-cloudsentinel-secrets",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_iam_role_policy.trail_logs",
+   "type": "aws_iam_role_policy",
+   "name": "cloudsentinel-write-cloudtrail-log-group",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_kms_alias.security",
+   "type": "aws_kms_alias",
+   "name": "alias/cloudsentinel-security",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_kms_key.security",
+   "type": "aws_kms_key",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket.trail",
+   "type": "aws_s3_bucket",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_lifecycle_configuration.trail",
+   "type": "aws_s3_bucket_lifecycle_configuration",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_ownership_controls.trail",
+   "type": "aws_s3_bucket_ownership_controls",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_policy.trail",
+   "type": "aws_s3_bucket_policy",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_public_access_block.trail",
+   "type": "aws_s3_bucket_public_access_block",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_server_side_encryption_configuration.trail",
+   "type": "aws_s3_bucket_server_side_encryption_configuration",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_s3_bucket_versioning.trail",
+   "type": "aws_s3_bucket_versioning",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_sns_topic.alerts",
+   "type": "aws_sns_topic",
+   "name": "cloudsentinel-security-alerts",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_sns_topic_policy.alerts",
+   "type": "aws_sns_topic_policy",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "aws_sns_topic_subscription.email",
+   "type": "aws_sns_topic_subscription",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_cloudwatch_log_group.this[0]",
+   "type": "aws_cloudwatch_log_group",
+   "name": "/aws/eks/cloudsentinel-eks/cluster",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_access_entry.this[\"cluster_creator\"]",
+   "type": "aws_eks_access_entry",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_access_policy_association.this[\"cluster_creator_admin\"]",
+   "type": "aws_eks_access_policy_association",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_addon.before_compute[\"vpc-cni\"]",
+   "type": "aws_eks_addon",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_addon.this[\"coredns\"]",
+   "type": "aws_eks_addon",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_addon.this[\"kube-proxy\"]",
+   "type": "aws_eks_addon",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_addon.this[\"metrics-server\"]",
+   "type": "aws_eks_addon",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_eks_cluster.this[0]",
+   "type": "aws_eks_cluster",
+   "name": "cloudsentinel-eks",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_openid_connect_provider.oidc_provider[0]",
+   "type": "aws_iam_openid_connect_provider",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_policy.cluster_encryption[0]",
+   "type": "aws_iam_policy",
+   "name": "cloudsentinel-eks-cluster-ClusterEncryption4624cc097f9782c7ba7990a237",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_role.this[0]",
+   "type": "aws_iam_role",
+   "name": "cloudsentinel-eks-cluster-7c1e3ac3a3bede49e04df79769",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_role_policy_attachment.cluster_encryption[0]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_iam_role_policy_attachment.this[\"AmazonEKSClusterPolicy\"]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group.cluster[0]",
+   "type": "aws_security_group",
+   "name": "cloudsentinel-eks-cluster-faebdfba74510cc0903d70f795",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group.node[0]",
+   "type": "aws_security_group",
+   "name": "cloudsentinel-eks-node-a08564f712be4786073bb43474",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.cluster[\"ingress_nodes_443\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"egress_all\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_10251_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_443\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_4443_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_6443_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_8443_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_9443_webhook\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_cluster_kubelet\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_nodes_ephemeral\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_self_coredns_tcp\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.aws_security_group_rule.node[\"ingress_self_coredns_udp\"]",
+   "type": "aws_security_group_rule",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.time_sleep.this[0]",
+   "type": "time_sleep",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_eks_node_group.this[0]",
+   "type": "aws_eks_node_group",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_iam_role.this[0]",
+   "type": "aws_iam_role",
+   "name": "default-eks-node-group-5fe1db44a5a6e0b2ad6e7f9a1c",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_iam_role_policy_attachment.this[\"AmazonEC2ContainerRegistryReadOnly\"]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_iam_role_policy_attachment.this[\"AmazonEKSWorkerNodePolicy\"]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_iam_role_policy_attachment.this[\"AmazonEKS_CNI_Policy\"]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].aws_launch_template.this[0]",
+   "type": "aws_launch_template",
+   "name": "default-67d6f93aedccb4a1e5be7a4dda",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.module.eks_managed_node_group[\"default\"].module.user_data.null_resource.validate_cluster_service_cidr",
+   "type": "null_resource",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.module.kms.aws_kms_alias.this[\"cluster\"]",
+   "type": "aws_kms_alias",
+   "name": "alias/eks/cloudsentinel-eks",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.eks.module.kms.aws_kms_key.this[0]",
+   "type": "aws_kms_key",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_cloudwatch_log_group.flow_log[0]",
+   "type": "aws_cloudwatch_log_group",
+   "name": "/cloudsentinel/vpc-flow-logs/vpc-0123456789abcdef0",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_default_network_acl.this[0]",
+   "type": "aws_default_network_acl",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_default_route_table.default[0]",
+   "type": "aws_default_route_table",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_default_security_group.this[0]",
+   "type": "aws_default_security_group",
+   "name": "default",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_eip.nat[0]",
+   "type": "aws_eip",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_flow_log.this[0]",
+   "type": "aws_flow_log",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_iam_policy.vpc_flow_log_cloudwatch[0]",
+   "type": "aws_iam_policy",
+   "name": "vpc-flow-log-to-cloudwatch-e83cccaec4c483282427d3f2d8",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_iam_role.vpc_flow_log_cloudwatch[0]",
+   "type": "aws_iam_role",
+   "name": "vpc-flow-log-role-012267155b757f6d3a084f09d6",
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_iam_role_policy_attachment.vpc_flow_log_cloudwatch[0]",
+   "type": "aws_iam_role_policy_attachment",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_internet_gateway.this[0]",
+   "type": "aws_internet_gateway",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_nat_gateway.this[0]",
+   "type": "aws_nat_gateway",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route.private_nat_gateway[0]",
+   "type": "aws_route",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route.public_internet_gateway[0]",
+   "type": "aws_route",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table.private[0]",
+   "type": "aws_route_table",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table.public[0]",
+   "type": "aws_route_table",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table_association.private[0]",
+   "type": "aws_route_table_association",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table_association.private[1]",
+   "type": "aws_route_table_association",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table_association.public[0]",
+   "type": "aws_route_table_association",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_route_table_association.public[1]",
+   "type": "aws_route_table_association",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_subnet.private[0]",
+   "type": "aws_subnet",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_subnet.private[1]",
+   "type": "aws_subnet",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_subnet.public[0]",
+   "type": "aws_subnet",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_subnet.public[1]",
+   "type": "aws_subnet",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  },
+  {
+   "address": "module.vpc.aws_vpc.this[0]",
+   "type": "aws_vpc",
+   "name": null,
+   "actions": [
+    "delete"
+   ]
+  }
+ ]
+}
