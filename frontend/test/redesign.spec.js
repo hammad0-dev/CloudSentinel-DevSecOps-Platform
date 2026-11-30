@@ -257,3 +257,12 @@ test('deployment steps: Cloud and CI/CD pages list plan, checks, apply, platform
     await expect(list.getByRole('listitem').first()).toContainText('not needed (shared environment already running)');
   }
 });
+
+test('secrets: a members answer without a list shows the empty state instead of crashing the page', async ({ page }) => {
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await setup(page); // the fixture answers /api/secrets/projects/3/members with {} (no members list)
+  await page.goto('/secrets?project=3');
+  await expect(page.getByText(/No members: only you/)).toBeVisible();
+  await expect(page.getByText('could not be displayed')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
