@@ -94,7 +94,7 @@ export default function Register() {
           </form>
         </div>
 
-        <div className="hidden lg:flex flex-col justify-center p-12 bg-[radial-gradient(circle_at_top,_#172952_0%,_#0a1226_45%,_#050915_100%)]">
+        <div className="hidden lg:flex flex-col justify-center p-12 bg-[var(--bg-secondary)] border-l border-[var(--border-subtle)]">
           <div className="max-w-xl mx-auto">
             <div className="relative w-64 h-64 mx-auto mb-8">
               <div className="absolute inset-0 rounded-full border border-[var(--border)]" />
@@ -109,7 +109,7 @@ export default function Register() {
           </div>
           <h1 className="text-5xl font-bold leading-tight">
             Start Securing Your{" "}
-            <span className="bg-gradient-to-r from-[var(--accent-blue)] to-[var(--accent-purple)] bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-[var(--text-primary)] to-[#9b9b9b] bg-clip-text text-transparent">
               Applications
             </span>{" "}
             Today

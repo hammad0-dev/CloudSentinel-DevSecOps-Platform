@@ -151,7 +151,7 @@ export default function Login() {
           </form>
         </div>
 
-        <div className="hidden lg:flex flex-col justify-center p-12 bg-[radial-gradient(circle_at_top,_#172952_0%,_#0a1226_45%,_#050915_100%)]">
+        <div className="hidden lg:flex flex-col justify-center p-12 bg-[var(--bg-secondary)] border-l border-[var(--border-subtle)]">
           <div className="max-w-xl mx-auto">
             <div className="flex items-center justify-between">
               <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--bg-tertiary)] px-3 py-1 text-xs text-[var(--text-secondary)]">
@@ -164,7 +164,7 @@ export default function Login() {
             <h1 className="text-6xl font-bold leading-tight mt-6">
               Secure Your
               <br />
-              <span className="bg-gradient-to-r from-[var(--text-primary)] to-[var(--accent-blue)] bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-[var(--text-primary)] to-[#9b9b9b] bg-clip-text text-transparent">
                 Applications
               </span>
             </h1>
