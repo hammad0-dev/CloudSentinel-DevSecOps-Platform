@@ -6,6 +6,13 @@ import toast from "react-hot-toast";
 import api from "../utils/api";
 import { GMAIL_ONLY_MESSAGE, isGmailAddress } from "../utils/emailAllowedDomain";
 import { useAuth } from "../context/AuthContext";
+import { PRIVACY_URL, TERMS_URL } from "./landing/links";
+
+// Same rule as the landing footer: a legal link without a page is shown disabled, never as a dead link.
+function LegalLink({ href, children }) {
+  if (href) return <a href={href} target="_blank" rel="noreferrer" className="hover:text-[var(--text-primary)]">{children}</a>;
+  return <span className="text-[var(--text-disabled)] cursor-not-allowed" aria-disabled="true" title="Coming soon">{children} (coming soon)</span>;
+}
 
 // Real backend status from GET /api/health (no invented "operational" claim). It shows whether the API answers.
 function ApiStatus() {
@@ -91,14 +98,14 @@ export default function Login() {
           <span className="text-[var(--accent-blue)]">CloudSentinel</span>
         </div>
         <Link to="/landing" className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-          &lt; Back to Landing
+          &lt; Back to home
         </Link>
       </div>
 
       <div className="grid lg:grid-cols-[420px_1fr] min-h-[calc(100vh-48px)]">
         <div className="border-r border-[var(--border-subtle)] p-6 md:p-10 flex items-start justify-center">
           <form onSubmit={onSubmit} className="w-full max-w-sm bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-xl p-6 space-y-3">
-            <h2 className="text-4xl font-bold leading-none">Welcome Back</h2>
+            <h2 className="text-4xl font-bold leading-none">Welcome back</h2>
             <p className="text-sm text-[var(--text-secondary)] mb-4">Enter your credentials to access your security dashboard.</p>
 
             <label htmlFor="login-email" className="text-xs text-[var(--text-secondary)]">Email</label>
@@ -118,7 +125,7 @@ export default function Login() {
 
             <div className="flex items-center justify-between">
               <label htmlFor="login-password" className="text-xs text-[var(--text-secondary)]">Password</label>
-              <Link to="/forgot-password" className="text-[11px] text-[var(--accent-blue)]">Forgot Password?</Link>
+              <Link to="/forgot-password" className="text-[11px] text-[var(--accent-blue)]">Forgot password?</Link>
             </div>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" size={15} />
@@ -147,12 +154,12 @@ export default function Login() {
             </label>
 
             <button className="primary-btn w-full mt-1" disabled={loading}>
-              {loading ? "Signing In..." : "Secure Login"}
+              {loading ? "Logging in…" : "Log in"}
             </button>
 
             <div className="relative py-2">
               <div className="border-t border-[var(--border-subtle)]" />
-              <span className="absolute left-1/2 -translate-x-1/2 -top-1.5 bg-[var(--bg-secondary)] px-3 text-[10px] text-[var(--text-secondary)] uppercase">
+              <span className="absolute left-1/2 -translate-x-1/2 -top-1.5 bg-[var(--bg-secondary)] px-3 text-[10px] text-[var(--text-secondary)]">
                 Or continue with
               </span>
             </div>
@@ -176,7 +183,7 @@ export default function Login() {
             <p className="text-xs text-center text-[var(--text-secondary)]">
               New to CloudSentinel?{" "}
               <Link className="text-[var(--accent-blue)]" to="/register">
-                Create Account
+                Create account
               </Link>
             </p>
           </form>
@@ -191,10 +198,10 @@ export default function Login() {
               <ApiStatus />
             </div>
             <h1 className="text-6xl font-bold leading-tight mt-6">
-              Secure Your
+              Secure your
               <br />
               <span className="bg-gradient-to-r from-[var(--text-primary)] to-[#9b9b9b] bg-clip-text text-transparent">
-                Applications
+                applications
               </span>
             </h1>
             <p className="text-[var(--text-secondary)] mt-4 text-2xl leading-relaxed">
@@ -222,9 +229,8 @@ export default function Login() {
       </div>
 
       <div className="h-10 border-t border-[var(--border-subtle)] px-4 md:px-6 flex items-center justify-center text-[11px] text-[var(--text-secondary)] gap-6">
-        <span>Privacy Policy</span>
-        <span>Terms of Service</span>
-        <span>Security Audit</span>
+        <LegalLink href={PRIVACY_URL}>Privacy policy</LegalLink>
+        <LegalLink href={TERMS_URL}>Terms of service</LegalLink>
       </div>
     </div>
   );

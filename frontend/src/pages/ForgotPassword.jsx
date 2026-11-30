@@ -30,22 +30,22 @@ export default function ForgotPassword() {
           <>
             <p className="text-sm text-[var(--accent-blue)] mb-2 font-semibold">CloudSentinel</p>
             <Lock className="mx-auto text-[var(--accent-blue)] mb-3" />
-            <h1 className="text-2xl font-bold mb-2">Forgot Password</h1>
+            <h1 className="text-2xl font-bold mb-2">Forgot password</h1>
             <p className="text-[var(--text-secondary)] mb-4">Enter your email and we will send reset instructions</p>
-            <input className="input w-full mb-3" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" />
+            <input className="input w-full mb-3" type="email" name="email" autoComplete="email" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" />
             <button className="primary-btn w-full" onClick={submit} disabled={loading}>
-              {loading ? "Sending..." : "Send Reset Link"}
+              {loading ? "Sending…" : "Send reset link"}
             </button>
             <Link to="/login" className="inline-block text-sm text-[var(--text-secondary)] mt-3 hover:text-[var(--text-primary)]">
-              Back to Login
+              Back to log in
             </Link>
           </>
         ) : (
           <>
             <CheckCircle2 className="mx-auto text-[var(--accent-blue)] mb-3" />
-            <h2 className="text-xl font-bold">Check your inbox!</h2>
+            <h2 className="text-xl font-bold">Check your inbox</h2>
             <p className="text-[var(--text-secondary)] my-3">We sent password reset instructions to {email}</p>
-            <Link to="/login" className="text-[var(--accent-blue)]">Back to Login</Link>
+            <Link to="/login" className="text-[var(--accent-blue)]">Back to log in</Link>
           </>
         )}
       </div>

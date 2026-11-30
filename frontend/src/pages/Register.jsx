@@ -55,7 +55,7 @@ export default function Register() {
           <span className="text-[var(--accent-blue)]">CloudSentinel</span>
         </div>
         <Link to="/landing" className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-          &lt; Back to Landing Page
+          &lt; Back to home
         </Link>
       </div>
       <div className="grid lg:grid-cols-[420px_1fr] min-h-[calc(100vh-48px)]">
