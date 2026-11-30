@@ -3,6 +3,7 @@ import "./landing/landing.css";
 import Nav from "./landing/Nav";
 import Hero from "./landing/Hero";
 import Benefits from "./landing/Benefits";
+import Tagline from "./landing/Tagline";
 
 // Public landing page, served at "/" and "/landing". Built with the landing-page-design skill; all styles are
 // scoped under .lp (landing/landing.css), so the logged-in app keeps its own font and theme.
@@ -14,6 +15,7 @@ export default function Landing() {
       <main id="main" tabIndex={-1} className="outline-none">
         <Hero />
         <Benefits />
+        <Tagline />
       </main>
     </div>
   );
