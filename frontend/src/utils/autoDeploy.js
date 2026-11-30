@@ -94,3 +94,22 @@ export function healthText(health) {
   const detail = [health.detail, health.checkedAt ? `checked ${bothZones(health.checkedAt)}` : null].filter(Boolean).join(', ');
   return `Health: ${label}${detail ? ` (${detail})` : ''}`;
 }
+
+// Creation progress (GET /auto-deploy/:id/status -> progress): Plan -> Checks -> Apply -> Platform install -> Deploy
+// the app -> Waiting for load balancer, with the current step. Labels and states are fixed here (the API only selects
+// them), so nothing from the response is rendered as a label. null = nothing in progress or just finished.
+const STEP_LABELS = { plan: 'Plan', checks: 'Checks (Trivy, plan policy, cost cap)', apply: 'Apply', platform: 'Platform install', deploy: 'Deploy the app', load_balancer: 'Waiting for load balancer' };
+const STEP_TEXT = { done: 'done', current: 'in progress', failed: 'failed', pending: 'waiting', skipped: 'not needed (shared environment already running)' };
+export function progressView(state) {
+  const p = state?.progress;
+  if (!p || !Array.isArray(p.steps) || !p.steps.length) return null;
+  const steps = p.steps.filter((s) => STEP_LABELS[s?.key] && STEP_TEXT[s?.state]).map((s) => ({ key: s.key, label: STEP_LABELS[s.key], state: s.state, text: STEP_TEXT[s.state] }));
+  if (!steps.length) return null;
+  const counted = steps.filter((s) => s.state !== 'skipped');
+  const current = steps.find((s) => s.state === 'current' || s.state === 'failed');
+  const position = current ? counted.findIndex((s) => s.key === current.key) + 1 : 0;
+  const title = !current ? 'Deployment steps: all done'
+    : current.state === 'failed' ? `Stopped at: ${current.label}`
+    : `Now: ${current.label} (step ${position} of ${counted.length})`;
+  return { steps, title, failed: Boolean(current && current.state === 'failed'), detail: current?.state === 'failed' && typeof p.detail === 'string' ? p.detail : null };
+}

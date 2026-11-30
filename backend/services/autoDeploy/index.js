@@ -8,6 +8,7 @@ const { Links } = require('./links');
 const { kubeDestroyAdapter } = require('./kube');
 const { SharedEnvironment, sharedRunner } = require('./sharedEnv');
 const { ApplyLease } = require('../applyLease');
+const { awsLogin } = require('./awsLogin');
 const path = require('node:path');
 
 let singleton = null;
@@ -33,13 +34,15 @@ function instance() {
   const lease = new ApplyLease({ root: engine.root });
   const { TOOLS } = require('../eksWorkloadEngine');
   const { redact } = require('../terraformPlanRunner');
+  // Sign-in checks (sts get-caller-identity per profile) before creations, destroys and deployments.
+  const login = cfg.checkLogin ? awsLogin({ run: require('../promoteStage').exec, aws: TOOLS.aws }) : null;
   const shared = new SharedEnvironment({
-    file: path.join(engine.root, 'shared-env', 'state.json'), kube, lease,
-    cfg: { sharedHourlyCost: cfg.sharedHourlyCost, sharedIdleMinutes: cfg.sharedIdleMinutes, maxHourlyCost: cfg.maxHourlyCost },
+    file: path.join(engine.root, 'shared-env', 'state.json'), kube, lease, login,
+    cfg: { sharedHourlyCost: cfg.sharedHourlyCost, sharedIdleMinutes: cfg.sharedIdleMinutes, maxHourlyCost: cfg.maxHourlyCost, profile: cfg.shared.profile },
     runner: sharedRunner({ ...cfg.shared, kubeContext: cfg.kubeContext, repoRoot: path.join(__dirname, '../../..'), run: require('../promoteStage').exec, tools: TOOLS, redact }),
   });
   singleton = new AutoDeploy({
-    config: cfg, store, engine, lease, shared,
+    config: cfg, store, engine, lease, shared, login,
     mailer: new Mailer({ config: cfg, store }), links: new Links({ store }), kube,
     images: { localId: ref => dockerImageId(ref) },
     // Same entry point as the pipeline's Promote stage, for the run whose image is promoted.

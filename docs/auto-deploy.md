@@ -121,12 +121,19 @@ platform and monitoring charts) is not running, CloudSentinel creates it first a
 
 | Step | What happens |
 |---|---|
-| plan | `terraform init`, `validate`, the Trivy IaC policy check (`--severity HIGH,CRITICAL --exit-code 1`), `plan -out shared.tfplan`, `show -json` |
-| plan policy | create only; only allowed resource types (VPC, subnets, NAT, EKS, node groups, IAM, KMS, logs, alarms, SNS, ...); names start with `cloudsentinel`; at most 150 changes |
 | cost cap | the shared environment's hourly cost (`SHARED_ENV_HOURLY_COST`, default 0.53) must be within `INFRA_MAX_HOURLY_COST`; while it runs because of auto deploy it is added to every project estimate |
+| preflight | every `-var-file` exists (`local.tfvars` missing: "run `scripts/init-local-tfvars.sh`"); the admin profile is signed in (`aws sts get-caller-identity`); for a fresh creation, `aws eks describe-cluster` tells "cluster does not exist" (create it) from "exists but unreachable" (never create, see below). Nothing is created, emailed as "creating" or recorded as a phase before this passes |
+| plan | `terraform init`, `validate`, `plan -out shared.tfplan`, `show -json` |
+| checks | the Trivy IaC gate (`trivy config --severity HIGH,CRITICAL --skip-dirs '.terraform/modules/*/examples' --exit-code 1 .`, see `docs/eks-cost-gate.md` "Trivy gate"), then the plan policy: create only (any delete or replace is refused); exactly the 44 resource types of the shared stack (the 43 of the 2026-11-23 evidence plan plus `aws_cloudwatch_query_definition`), nothing else; every known name contains `cloudsentinel`; at most 150 changes |
 | apply | exactly the checked plan file (SHA-256 compared), inside the kill-switch lease |
 | platform | kubeconfig context `PROMOTE_KUBE_CONTEXT` (the default context is switched back to minikube), `k8s/eks/platform-install.sh`, `k8s/eks/monitoring-install.sh` |
 | wait | until the cluster API answers |
+
+- **Names in destroy plans.** A destroy plan knows the names that the community modules generate from a fixed prefix
+  (`vpc-flow-log-role-…`, `vpc-flow-log-to-cloudwatch-…`, `default-eks-node-group-…`, the launch template `default-…`)
+  and the VPC's built-in security group `default`. Each is accepted only at its own module address and in its exact
+  generated shape; every other name must contain `cloudsentinel`. Without this the automatic shared destroy was
+  refused by its own name rule.
 
 - **Lock.** Creation is serialized: two deployments that need it at once create it once, and the second reuses it.
   The lock works within one backend process, which is how CloudSentinel runs.
@@ -146,6 +153,78 @@ platform and monitoring charts) is not running, CloudSentinel creates it first a
   gone by then, because project destroys remove the Services first.
 - **Failures** of creation or destroy are emailed to the administrator ("shared EKS environment: action needed"). The
   deployment is refused with the reason, and nothing of the project is applied.
+- **Problems only an operator can fix** get their own administrator email (`actionNeeded`, at most one per problem
+  per hour) with what to do, and the owner gets "deployment was not started" with the same reason:
+
+  | Code | Subject | Cause and what to do |
+  |---|---|---|
+  | `AWS_LOGIN_EXPIRED` | AWS sign-in needed | a profile's `aws login` session expired: run the `aws login --profile <name>` command in the message |
+  | `AWS_LOGIN_UNCHECKED` | AWS sign-in could not be checked | `sts get-caller-identity` failed for another reason (network, AWS CLI) |
+  | `SHARED_ENV_UNREACHABLE` | shared EKS cluster unreachable (public IP changed?) | see "Cluster unreachable" |
+  | `SHARED_ENV_BUSY` | shared EKS cluster busy | the cluster is `CREATING`, `DELETING` or `UPDATING`; retry later |
+  | `SHARED_ENV_UNCHECKED` | shared EKS cluster could not be checked | `describe-cluster` failed for another reason |
+  | `LOCAL_TFVARS_MISSING` | local.tfvars missing | run `scripts/init-local-tfvars.sh` |
+
+  The shared state keeps the latest one as `problem` (`sharedEnvironment.problem` in the status API) until the next
+  attempt succeeds. Its status and phase are not changed, so an unfinished creation still resumes from its phase.
+
+### Cluster unreachable
+
+The EKS API accepts only `api_public_cidrs` (your public IP as a /32, in the gitignored `local.tfvars`). When
+CloudSentinel cannot reach the API, it asks AWS whether the cluster exists (`aws eks describe-cluster`, admin profile):
+
+- **does not exist:** it is created as above;
+- **exists and is `ACTIVE`:** your public IP has almost certainly changed. Nothing is created (a second cluster would
+  fail on the same names anyway). The deployment is refused with "the shared EKS cluster exists but its API does not
+  answer from this machine: your public IP has probably changed. Refresh api_public_cidrs ...", and the administrator
+  gets the "shared EKS cluster unreachable" email;
+- **exists in another state:** refused as `SHARED_ENV_BUSY`.
+
+To fix it by hand (the automatic flow only creates, it never updates the cluster):
+```
+scripts/init-local-tfvars.sh --force
+cd terraform/environments/aws-demo
+AWS_PROFILE=cloudsentinel-admin terraform plan -var-file=aws-demo.tfvars -var-file=local.tfvars -out=cidr.tfplan
+#   expect exactly 1 to change (module.eks.aws_eks_cluster.this[0], endpoint_public_access_cidrs), 0 to add or destroy
+AWS_PROFILE=cloudsentinel-admin terraform apply cidr.tfplan
+```
+Then push again, or press Confirm on the Cloud page.
+
+### AWS sign-in
+
+`aws login` sessions are short-lived. Before every step that needs AWS, CloudSentinel runs
+`aws sts get-caller-identity --profile <p>` for each profile that step uses (`services/autoDeploy/awsLogin.js`; the
+command prints only the length of the ARN, and the identity is never read or logged):
+
+| Step | Profiles checked |
+|---|---|
+| shared environment create or destroy | `SHARED_ENV_AWS_PROFILE` (default `cloudsentinel-admin`) |
+| project deployment | the shared profile (EKS kubectl authenticates as the cluster creator), `INFRA_AWS_PROFILE` (default `cloudsentinel-dev`), `PROMOTE_AWS_PROFILE` |
+| project destroy | the shared profile and `INFRA_AWS_PROFILE` |
+
+- An expired sign-in fails fast with "AWS sign-in needed: sign in again with aws login --profile <name>, then retry;
+  nothing was changed". The same text appears in the status API (`deployment.error`, `sharedEnvironment.problem`), on
+  the Cloud and CI/CD pages, and in the emails, instead of Terraform's `ExpiredToken` output.
+- If a session expires **during** a step, the runner maps the Terraform / AWS CLI error to the same message
+  (code `AWS_LOGIN_EXPIRED`). The phase is recorded, so the next attempt continues from there; a failed apply plans
+  and checks again.
+- **Resume.** After signing in, push again or press Confirm on the Cloud page: the creation continues from the step
+  that failed (platform and wait continue in place; plan, checks and apply plan again). A due destroy (project or
+  shared) that stopped on a sign-in stays pending (`DESTROYING` / shared `FAILED` at `destroy`) and is retried by the
+  timer every `AUTO_DEPLOY_SWEEP_SECONDS` once the sign-in works; nothing was touched before the check, and destroy
+  plans are delete-only.
+- `AUTO_DEPLOY_CHECK_LOGIN=false` skips the checks (for a machine with long-lived credentials).
+
+### Progress on the Cloud and CI/CD pages
+
+The status API returns `progress: { steps: [{ key, label, state }], current, failed, detail }`, and both pages show
+it as a list with the current step marked (`frontend/src/components/DeployProgress.jsx`):
+
+Plan → Checks (Trivy, plan policy, cost cap) → Apply → Platform install (platform charts and waiting for the cluster
+API) → Deploy the app (project plan, apply, Promote) → Waiting for load balancer.
+
+A step is `done`, `current`, `failed`, `pending` or `skipped` (the four shared-environment steps are skipped when it
+was already running). A failed step shows the reason.
 - **Settings.**
   - `AUTO_DEPLOY_CREATE_SHARED`: default on; `false` keeps the old behaviour, Promote SKIPPED "shared EKS
     environment not running".
@@ -153,6 +232,8 @@ platform and monitoring charts) is not running, CloudSentinel creates it first a
   - `SHARED_ENV_VAR_FILES`: default `aws-demo.tfvars,local.tfvars`.
   - `SHARED_ENV_AWS_PROFILE`: default `cloudsentinel-admin`.
   - `SHARED_ENV_ALERT_EMAIL_FILE`: read into `TF_VAR_alert_email`, never logged.
+  - `AUTO_DEPLOY_CHECK_LOGIN`: default on (see "AWS sign-in").
+  - `EKS_CLUSTER_NAME`: default `cloudsentinel-eks` (`describe-cluster`, `update-kubeconfig`).
 
 ## Kill switch and INFRA_APPLY_ENABLED
 
@@ -352,7 +433,10 @@ every automatic deployment.
      `AUTO_DEPLOY_SWEEP_SECONDS`, `AUTO_DEPLOY_LIVE_URL_WAIT_SECONDS`, `EMAIL_RATE_PER_HOUR`, `EMAIL_OUTBOX_DIR`,
      `AUTO_DEPLOY_LINK_SECRET`, `AUTO_DEPLOY_CREATE_SHARED`, `AUTO_DEPLOY_MANAGE_GATES`, `AUTO_DEPLOY_SHARED_IDLE_MINUTES`,
      `SHARED_ENV_*` (see "Shared environment"), `PROMOTE_HEALTH_PATH`, `EKS_PROMETHEUS_SERVICE`.
-3. `PROMOTE_*` (runbook section 4) must be set for a live session. With managed gates (the default), the automatic flow
+3. Create `terraform/environments/aws-demo/local.tfvars` with `scripts/init-local-tfvars.sh` (your public IP as the only
+   address the EKS API accepts; `--force` refreshes it). Without it the automatic creation is refused with that
+   instruction.
+4. `PROMOTE_*` (runbook section 4) must be set for a live session. With managed gates (the default), the automatic flow
    opens the kill switch and `INFRA_APPLY_ENABLED` only for its own applies (see "Kill switch"). With
    `AUTO_DEPLOY_MANAGE_GATES=false`, the operator opens them by hand as before.
 
@@ -373,10 +457,12 @@ used.
 | `backend/test/eks-workload.test.js` | a destroy re-plan replaces the read-only previous plan, and an old approval never applies |
 | `backend/test/apply-lease.test.js` | the kill switch is lifted only inside the lease; concurrent requests stay refused; restored on error and after a crash (startup); `INFRA_APPLY_ENABLED` never written; hard stop never lifted; leases serialized |
 | `backend/test/shared-env.test.js` | plan policy, create (plan, apply inside the lease, platform, wait), reuse, EXTERNAL never destroyed, lock, cost cap, policy refusal, resume after failed platform or apply, restart, idle destroy, refused destroy plan |
+| `backend/test/shared-env-safety.test.js` | the plan policy against the real aws-demo resource set (fixture `backend/test/fixtures/shared-plan-aws-demo.json`, types and counts checked against the 2026-11-23 evidence plan) for create and destroy; an unknown type, a delete or replace and a non-cloudsentinel name refused; literal names in `main.tf` / `security.tf`; Trivy arguments and the two reviewed ignores; `security.tf` fixes; `local.tfvars` missing; `describe-cluster` results; sign-in errors mapped to "aws login --profile"; cluster unreachable vs. missing; resume after an expired sign-in (before and during a step); shared and project destroys retried after a sign-in; the progress list; `cloudtrail:LookupEvents` in the dev policy |
 | `backend/test/auto-deploy-shared.test.js` | Option A end to end ("creating" in the API and emails), the kill switch around the project and shared applies and destroys, apply failure, hard stop, crash recovery, cost cap with the shared cost, partial failure and resume, restart, live URL pending, then healthy or unhealthy, idle destroy |
 | `backend/test/cluster-data.test.js` | EKS vs Minikube choice; the three pages' data; namespace ownership; Secret metadata only; alerts of other namespaces excluded; read-only reader; every new route: 401 without a session, 404 for another user's project |
 | `backend/test/stdout-logging.test.js` | the Node.js request logger (exact content, JSON lines, no query string), manifests' env, and the real image logging to stdout when Docker and `node:22-alpine` are available |
 | `frontend/src/utils/autoDeploy.test.js` | the countdown, both time zones, link parsing, live URL validation, refusal text for every code and message, `?project=` parsing |
+| `frontend/tests/deploy-progress-render.test.cjs`, `frontend/test/redesign.spec.js` | the progress list on the Cloud and CI/CD pages: every step, the current one marked, a failed step with its reason |
 | `frontend/tests/auto-deploy-link-render.test.cjs` | the link dialog: before use, each refusal in red with Close only, "Deployment started", project 29 loaded behind it (`cd frontend && node --test tests/*.cjs`) |
 
 ## Limits and notes
@@ -394,7 +480,8 @@ used.
 - **Engine fix.** A re-planned destroy used to fail with "permission denied" on the read-only `destroy.tfplan`. The
   engine now removes the old file before re-planning. An approval of the old hash can never be used for the new plan,
   which is tested.
-- **Not verified live.** The shared-environment runner (`sharedRunner`) runs the real terraform, AWS CLI and
+- **Not verified live.** The shared-environment runner (`sharedRunner`), including the new `describe-cluster`,
+  `sts get-caller-identity` and the mapping of real `ExpiredToken` texts, runs the real terraform, AWS CLI and
   scripts. It is only exercised with a mocked runner, because no AWS call or apply is allowed in tests. The same goes
   for the EKS cluster reads, the health probe against a real load balancer, and Alloy/Loki picking up the new log
   lines.

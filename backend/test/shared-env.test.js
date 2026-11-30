@@ -26,6 +26,7 @@ function make({ reachable = false, cap = 2, runner: over = {}, idle = 30 } = {})
   const calls = [];
   const runner = {
     async plan() { calls.push('plan'); return over.plan ? over.plan() : { hash: 'f'.repeat(64), summary: CREATE }; },
+    async checks() { calls.push('checks'); if (over.checks) return over.checks(); },
     async apply(hash) { calls.push(['apply', hash, fs.existsSync(killFile(root))]); if (over.apply) return over.apply(); kube.up = true; },
     async platform() { calls.push('platform'); if (over.platform) return over.platform(); },
     async destroyPlan() { calls.push('destroyPlan'); return over.destroyPlan ? over.destroyPlan() : { hash: 'e'.repeat(64), summary: DELETE }; },
@@ -41,8 +42,8 @@ test('plan policy: create-only, allowed resource types, cloudsentinel names; des
   assert.deepEqual(inspectSharedPlan(CREATE, 'create'), []);
   assert.deepEqual(inspectSharedPlan(DELETE, 'delete'), []);
   assert.match(inspectSharedPlan(DELETE, 'create')[0], /delete is not allowed \(create only\)/);
-  assert.match(inspectSharedPlan([{ address: 'aws_s3_bucket.x', type: 'aws_s3_bucket', name: 'cloudsentinel-x', actions: ['create'] }])[0], /resource type aws_s3_bucket is not allowed/);
-  assert.match(inspectSharedPlan([{ address: 'aws_vpc.x', type: 'aws_vpc', name: 'prod-vpc', actions: ['create'] }])[0], /does not start with cloudsentinel/);
+  assert.match(inspectSharedPlan([{ address: 'aws_instance.x', type: 'aws_instance', name: 'cloudsentinel-x', actions: ['create'] }])[0], /resource type aws_instance is not allowed/);
+  assert.match(inspectSharedPlan([{ address: 'aws_vpc.x', type: 'aws_vpc', name: 'prod-vpc', actions: ['create'] }])[0], /does not contain cloudsentinel/);
   assert.match(inspectSharedPlan([{ address: 'aws_vpc.x', type: 'aws_vpc', name: 'cloudsentinel', actions: ['delete', 'create'] }])[0], /delete\+create is not allowed/);
   assert.match(inspectSharedPlan(Array.from({ length: 151 }, (_, i) => ({ ...CREATE[0], address: `a${i}` })))[0], /more than 150/);
   assert.deepEqual(inspectSharedPlan(null), ['the plan summary is missing']);
@@ -54,7 +55,7 @@ test('not running: plan, policy, apply inside the kill-switch lease, platform, w
   s.shared.runner.platform = async () => { s.calls.push('platform'); seenDuring = await s.shared.status(); };
   const r = await s.shared.ensure({ until: s.until, onCreating: async () => s.calls.push('onCreating') });
   assert.deepEqual(r, { reused: false, created: true });
-  assert.deepEqual(s.calls, ['onCreating', 'plan', ['apply', 'f'.repeat(64), false], 'platform']);
+  assert.deepEqual(s.calls, ['onCreating', 'plan', 'checks', ['apply', 'f'.repeat(64), false], 'platform']);
   assert.equal(seenDuring.status, 'creating'); assert.equal(seenDuring.phase, 'platform');
   assert.equal(fs.existsSync(killFile(s.root)), true, 'kill switch restored after the apply');
   const st = await s.shared.status();
@@ -90,7 +91,7 @@ test('cost cap: refused before anything is planned', async () => {
 
 test('a plan that is not create-only is refused by policy; nothing applied', async () => {
   const s = make({ runner: { plan: () => ({ hash: 'f'.repeat(64), summary: [...CREATE, { address: 'aws_vpc.old', type: 'aws_vpc', name: 'cloudsentinel-old', actions: ['delete'] }] }) } });
-  await assert.rejects(s.shared.ensure({ until: s.until }), e => e.code === 'SHARED_ENV_FAILED' && /\(plan\): the shared environment plan was refused by policy/.test(e.message));
+  await assert.rejects(s.shared.ensure({ until: s.until }), e => e.code === 'SHARED_ENV_FAILED' && /\(checks\): the shared environment plan was refused by policy/.test(e.message));
   assert.ok(!s.calls.some(c => Array.isArray(c) && c[0] === 'apply'));
   assert.equal((await s.shared.status()).status, 'failed');
 });
@@ -112,7 +113,7 @@ test('partial failure is resumable: a failed platform step continues there; a fa
   assert.equal(fs.existsSync(killFile(a.root)), true, 'kill switch restored after the failed apply');
   applyFails = false; a.calls.length = 0;
   await a.shared.ensure({ until: a.until });
-  assert.deepEqual(a.calls.map(c => (Array.isArray(c) ? c[0] : c)), ['plan', 'apply', 'platform'], 'plans again (Terraform plans only what is missing)');
+  assert.deepEqual(a.calls.map(c => (Array.isArray(c) ? c[0] : c)), ['plan', 'checks', 'apply', 'platform'], 'plans and checks again (Terraform plans only what is missing)');
 });
 
 test('a restart during the creation is resumed at its phase', async () => {

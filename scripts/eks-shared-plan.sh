@@ -3,13 +3,12 @@
 # The alert address comes from TF_VAR_alert_email, else from ~/.config/cloudsentinel/alert-email (mode 600, outside
 # the repo). It is never printed. Without either, the plan is saved as check-placeholder.tfplan and must not be applied.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../terraform/environments/aws-demo"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$here/../terraform/environments/aws-demo"
 export AWS_PROFILE=cloudsentinel-admin AWS_PAGER=""
 export TF_PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-/mnt/d/cs-data/tf-plugin-cache}"
 
-ip=$(curl -s --max-time 10 https://checkip.amazonaws.com | tr -d '[:space:]')
-[[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "could not read the public IP" >&2; exit 1; }
-printf 'api_public_cidrs = ["%s/32"]\n' "$ip" > local.tfvars   # gitignored
+"$here/init-local-tfvars.sh" --force   # local.tfvars (gitignored): api_public_cidrs = ["<your public IP>/32"]
 
 ef="$HOME/.config/cloudsentinel/alert-email"
 if [[ -z "${TF_VAR_alert_email:-}" && -f "$ef" ]]; then

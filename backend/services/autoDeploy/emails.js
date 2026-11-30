@@ -101,9 +101,24 @@ const templates = {
     `The deployment of ${project(p)} will be destroyed automatically at ${when(expiresAt)}.`,
     'You do not need to do anything. To remove it now, use the link or the "Destroy my deployment" button on the Cloud page.',
   ], [{ label: 'Destroy my deployment now', url: destroyLink }]),
-  destroyFailed: ({ project: p, at, reason }) => build(`destroying ${project(p)} FAILED`, [
+  destroyFailed: ({ project: p, at, reason, retry = false }) => build(`destroying ${project(p)} FAILED`, [
     `Destroying the deployment of ${project(p)} failed at ${when(at)}: ${reason}.`,
-    'Resources may still exist and cost money. The administrator has been notified and must review it.',
+    retry ? 'Nothing was removed yet and the resources still cost money. The destroy is retried automatically every minute once the AWS sign-in works again.'
+      : 'Resources may still exist and cost money. The administrator has been notified and must review it.',
+  ]),
+  // Problems only an operator can fix (service.js ACTION_CODES). Nothing was created or destroyed by the attempt.
+  actionNeeded: ({ code, reason, at }) => build({
+    AWS_LOGIN_EXPIRED: 'AWS sign-in needed', AWS_LOGIN_UNCHECKED: 'AWS sign-in could not be checked',
+    SHARED_ENV_UNREACHABLE: 'shared EKS cluster unreachable (public IP changed?)', SHARED_ENV_BUSY: 'shared EKS cluster busy',
+    LOCAL_TFVARS_MISSING: 'local.tfvars missing', SHARED_ENV_UNCHECKED: 'shared EKS cluster could not be checked',
+  }[code] || 'action needed', [
+    `An automatic deployment step stopped at ${when(at)}: ${reason}.`,
+    {
+      AWS_LOGIN_EXPIRED: 'What to do: run the aws login command above on the machine that runs CloudSentinel.',
+      SHARED_ENV_UNREACHABLE: 'What to do: run scripts/init-local-tfvars.sh --force, then apply the CIDR change by hand (docs/auto-deploy.md, "Cluster unreachable"). CloudSentinel never creates a second cluster in this case.',
+      LOCAL_TFVARS_MISSING: 'What to do: run scripts/init-local-tfvars.sh.',
+    }[code] || 'What to do: check the message above.',
+    'Nothing was created or destroyed by this attempt. A shared-environment creation continues from the step that failed on the next passing push or Confirm on the Cloud page; a due destroy is retried by the timer.',
   ]),
   applyFailed: ({ project: p, at, recovered }) => build(`deployment of ${project(p)} failed`, [
     `Applying the infrastructure of ${project(p)} failed at ${when(at)}.`,

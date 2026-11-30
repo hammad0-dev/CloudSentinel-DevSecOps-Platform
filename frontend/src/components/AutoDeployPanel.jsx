@@ -1,6 +1,7 @@
 import { deploymentView, runStatus } from "../utils/views";
 import { useEffect, useState } from 'react';
 import api from '../lib/api';
+import DeployProgress from './DeployProgress';
 import { countdown, bothZones, linkFromSearch, withoutLink, safeLiveUrl, linkRefusal, sharedEnvironmentText, liveUrlView, healthText } from '../utils/autoDeploy';
 
 // Auto deploy (docs/auto-deploy.md): confirm the architecture once, then every push that passes the gates deploys
@@ -108,6 +109,7 @@ export default function AutoDeployPanel({ projectId, onLinkProject }) {
     <p>Latest pipeline run: {run_ ? `#${run_.id} ${runStatus(run_.status).label} • ${run_.gatesPassed ? 'all gates passed' : `not deployable: ${run_.reason}`}` : 'none yet'}</p>
     {!state.operatorReady && <p className="text-amber-300 text-sm">Automatic deployment is disabled by the operator.</p>}
     {sharedEnvironmentText(state) && <p className={`text-sm ${state.sharedEnvironment?.status === 'failed' ? 'text-amber-300' : 'text-slate-300'}`}>{sharedEnvironmentText(state)}</p>}
+    <DeployProgress status={state} />
     {!state.costCapSet && <p className="text-amber-300 text-sm">INFRA_MAX_HOURLY_COST is invalid; automatic deployment is refused.</p>}
     {state.confirmation && <p className="text-sm text-slate-400">Architecture confirmed ({state.confirmation.architecture}) {bothZones(state.confirmation.confirmedAt)}: pushes that pass every gate deploy automatically.</p>}
     {d && <div className="space-y-1">
