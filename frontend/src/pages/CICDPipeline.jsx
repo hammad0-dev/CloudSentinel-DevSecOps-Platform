@@ -1,6 +1,6 @@
 // CI/CD: the latest run as a timeline SAST -> Dependency -> IaC -> DAST -> Promote with status, duration and
 // finding counts per stage (GET /reports/projects/:id/executions/:executionId), the NEEDS FIX panel (file, line,
-// error, fix hint), the live URL card (GET /auto-deploy/:id/status) and the run history (GET /projects/:id/pipelines).
+// error, fix hint), the live URL card with the deployment steps (GET /auto-deploy/:id/status) and the run history (GET /projects/:id/pipelines).
 // The Minikube test deploy is not a stage: DAST needs it, so it is shown inside the DAST card.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -12,6 +12,7 @@ import { Card, Empty, ErrorState, Loading, PageHeader, ProjectSelector, Selectio
 import { fileSourcesView, needsFixView, promoteStageView, testEnvironmentView, visibleCompletedStages } from "../utils/pipelineStages";
 import { deploymentView, runStatus, stageRows } from "../utils/views";
 import StagingAccess from "../components/StagingAccess";
+import DeployProgress from "../components/DeployProgress";
 
 export const FLOW = "SAST → Dependency → IaC → DAST → Promote";
 
@@ -60,6 +61,7 @@ export function LiveUrlCard({ status }) {
     {v.liveUrl ? <a className="text-[var(--accent-blue)] inline-flex items-center gap-1 break-all" href={v.liveUrl} target="_blank" rel="noreferrer">{v.liveUrl}<ExternalLink size={12} aria-hidden /></a>
       : <p className="text-sm text-[var(--text-secondary)]">{v.liveText || (status?.hidden ? "Automatic EKS deployment is off on this server." : status ? "No live deployment for this project." : "Deployment status unavailable.")}</p>}
     {v.health?.checkedAt ? <p className="text-xs text-[var(--text-tertiary)] mt-1">Health checked {ago(v.health.checkedAt)}</p> : null}
+    {status && !status.hidden ? <div className="mt-3"><DeployProgress status={status} /></div> : null}
     <Link to="/cloud" className="text-xs text-[var(--accent-blue)] mt-2 inline-block">Open Cloud page</Link>
   </Card>;
 }

@@ -41,7 +41,8 @@ async function setup(page, { role = 'owner' } = {}) {
       stages: [{ stage: 'SAST', result: 'PASSED', durationMs: 42000 }, { stage: 'Dependency', result: 'PASSED', durationMs: 95000 }, { stage: 'IaC', result: 'PASSED', durationMs: 8000 }, { stage: 'DAST', result: 'NOT_RUN' }, { stage: 'Promote', result: 'PASSED', durationMs: 150000 }],
       scans: { sast: { total_issues: 4, critical: 1 }, dependency: { critical: 0, high: 2, medium: 0, low: 0, unknown: 0 }, iac: { total_findings: 0 } }, findings: {}, counts: { bySeverity: { CRITICAL: 1, HIGH: 2 } }, gates: { staticPassed: true }, gateRules: { rules: [] }, engines: {}, kubernetes: {} });
     if (/^\/api\/deployment\/\d+\/history$/.test(p)) return json({ deployments: [] });
-    if (/^\/api\/auto-deploy\/1\/status$/.test(p)) return json({ enabled: true, autoMode: true, ttlHours: 8, operatorReady: true, costCapSet: true, latestRun: { id: 40, status: 'NEEDS_FIX', gatesPassed: false, reason: 'needs fix' }, deployment: { id: 2, status: 'ACTIVE', architecture: 'web', estimatedHourlyCost: 0.034, expiresAt: new Date(Date.now() + 3 * 3600e3).toISOString(), liveUrl: null, liveUrlStatus: 'pending', health: { status: 'pending', checkedAt: null } }, sharedEnvironment: { status: 'running' } });
+    if (/^\/api\/auto-deploy\/1\/status$/.test(p)) return json({ enabled: true, autoMode: true, ttlHours: 8, operatorReady: true, costCapSet: true, latestRun: { id: 40, status: 'NEEDS_FIX', gatesPassed: false, reason: 'needs fix' }, deployment: { id: 2, status: 'ACTIVE', architecture: 'web', estimatedHourlyCost: 0.034, expiresAt: new Date(Date.now() + 3 * 3600e3).toISOString(), liveUrl: null, liveUrlStatus: 'pending', health: { status: 'pending', checkedAt: null } }, sharedEnvironment: { status: 'running' },
+      progress: { current: 'load_balancer', failed: false, detail: null, steps: [['plan', 'skipped'], ['checks', 'skipped'], ['apply', 'skipped'], ['platform', 'skipped'], ['deploy', 'done'], ['load_balancer', 'current']].map(([key, state]) => ({ key, state })) } });
     if (/^\/api\/auto-deploy\/\d+\/status$/.test(p)) return json({ error: 'not found' }, 404);
     if (p === '/api/monitoring/alerts') return json({ alerts });
     if (p === '/api/monitoring/stream') return route.fulfill({ status: 503, body: '' });
@@ -241,4 +242,17 @@ test('monitoring: Loki unreachable is stated plainly, without environment variab
   await page.goto('/monitoring');
   await expect(page.getByRole('alert').filter({ hasText: 'Loki' })).toContainText('Loki is not reachable from the backend');
   await expect(page.getByText(/LOKI_URL/)).toHaveCount(0);
+});
+
+test('deployment steps: Cloud and CI/CD pages list plan, checks, apply, platform install, deploy and load balancer with the current step', async ({ page }) => {
+  await setup(page);
+  for (const path of ['/cloud?project=1', '/cicd?project=1']) {
+    await page.goto(path);
+    const list = page.getByRole('list', { name: 'Deployment steps' });
+    await expect(list).toBeVisible();
+    await expect(list.getByRole('listitem')).toHaveText([/Plan/, /Checks \(Trivy, plan policy, cost cap\)/, /Apply/, /Platform install/, /Deploy the app/, /Waiting for load balancer/]);
+    await expect(list.locator('[aria-current="step"]')).toHaveText(/Waiting for load balancer\s*in progress/);
+    await expect(page.getByText('Now: Waiting for load balancer (step 2 of 2)')).toBeVisible();
+    await expect(list.getByRole('listitem').first()).toContainText('not needed (shared environment already running)');
+  }
 });

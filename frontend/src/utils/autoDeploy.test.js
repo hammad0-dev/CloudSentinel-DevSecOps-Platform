@@ -71,3 +71,20 @@ test('Cloud page: "Shared environment: creating", live URL "pending" (never empt
   assert.equal(healthText({ status: 'unhealthy', detail: 'HTTP 503' }), 'Health: not healthy yet (HTTP 503)');
   assert.equal(healthText(null), null);
 });
+
+test('progressView: steps with the current one, fixed labels, failure detail; null when nothing runs', async () => {
+  const { progressView } = await import('./autoDeploy.js');
+  const steps = (states) => ['plan', 'checks', 'apply', 'platform', 'deploy', 'load_balancer'].map((key, i) => ({ key, state: states[i], label: '<b>ignored</b>' }));
+  const v = progressView({ progress: { steps: steps(['done', 'done', 'current', 'pending', 'pending', 'pending']), current: 'apply' } });
+  assert.equal(v.title, 'Now: Apply (step 3 of 6)');
+  assert.deepEqual(v.steps.map((s) => s.label), ['Plan', 'Checks (Trivy, plan policy, cost cap)', 'Apply', 'Platform install', 'Deploy the app', 'Waiting for load balancer']);
+  assert.equal(v.steps[2].text, 'in progress');
+  const reused = progressView({ progress: { steps: steps(['skipped', 'skipped', 'skipped', 'skipped', 'done', 'current']) } });
+  assert.equal(reused.title, 'Now: Waiting for load balancer (step 2 of 2)');
+  assert.match(reused.steps[0].text, /already running/);
+  const failed = progressView({ progress: { steps: steps(['failed', 'pending', 'pending', 'pending', 'pending', 'pending']), failed: true, detail: 'AWS sign-in needed: sign in again with aws login --profile cloudsentinel-admin, then retry; nothing was changed' } });
+  assert.equal(failed.title, 'Stopped at: Plan'); assert.equal(failed.failed, true); assert.match(failed.detail, /aws login --profile cloudsentinel-admin/);
+  assert.equal(progressView({ progress: { steps: steps(['done', 'done', 'done', 'done', 'done', 'done']) } }).title, 'Deployment steps: all done');
+  assert.equal(progressView({ progress: null }), null);
+  assert.equal(progressView({ progress: { steps: [{ key: 'evil', state: 'current' }] } }), null);
+});
