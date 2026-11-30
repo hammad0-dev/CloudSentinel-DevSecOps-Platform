@@ -6,6 +6,7 @@ import Benefits from "./landing/Benefits";
 import Tagline from "./landing/Tagline";
 import HowItWorks from "./landing/HowItWorks";
 import Proof from "./landing/Proof";
+import Faq from "./landing/Faq";
 
 // Public landing page, served at "/" and "/landing". Built with the landing-page-design skill; all styles are
 // scoped under .lp (landing/landing.css), so the logged-in app keeps its own font and theme.
@@ -20,6 +21,7 @@ export default function Landing() {
         <Tagline />
         <HowItWorks />
         <Proof />
+        <Faq />
       </main>
     </div>
   );

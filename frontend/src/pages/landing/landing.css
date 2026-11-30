@@ -130,3 +130,19 @@
 
 @keyframes lp-spin { to { transform: rotate(360deg); } }
 .lp .lp-spin { animation: lp-spin 1.2s var(--lp-ease) infinite; }
+
+/* FAQ accordion: native <details>. The answer rises and fades in; height is never animated (skill B7). */
+.lp .lp-faq summary:hover h3 { color: var(--lp-text); }
+.lp .lp-faq summary h3 { transition: color 300ms var(--lp-ease); }
+.lp .lp-faq summary:hover { background: var(--lp-surface-2); }
+.lp .lp-faq summary { transition: background-color 300ms var(--lp-ease); }
+.lp .lp-faq[open] summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.lp .lp-faq-icon { transition: transform 500ms var(--lp-ease), color 300ms var(--lp-ease); }
+.lp .lp-faq[open] .lp-faq-icon { transform: rotate(45deg); color: var(--lp-accent); }
+.lp .lp-faq[open] .lp-faq-answer { animation: lp-faq-in 500ms var(--lp-ease); }
+@keyframes lp-faq-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .lp .lp-faq[open] .lp-faq-answer { animation: lp-faq-fade 300ms var(--lp-ease); }
+  .lp .lp-faq[open] .lp-faq-icon { transform: none; }
+}
+@keyframes lp-faq-fade { from { opacity: 0; } to { opacity: 1; } }
