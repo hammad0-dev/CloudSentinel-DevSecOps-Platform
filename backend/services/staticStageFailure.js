@@ -11,4 +11,11 @@ function save(record,{baseDir=os.tmpdir(),fsImpl=fs}={}){
  const file=path.join(directory,'failure.json');const safe={projectId:record.projectId,scanId:record.scanId,executionId:record.executionId||null,capturedAt:new Date().toISOString(),message:sanitize(record.message)};
  fsImpl.writeFileSync(file,JSON.stringify(safe,null,2),{mode:0o600,flag:'wx'});return file;
 }
-module.exports={sanitize,responseError,save};
+function mavenRateLimit(error){
+ const raw=error?.message||'';
+ if(!/Maven repository returned 429|repo\.maven\.apache\.org[^\n]*429|429 Too Many Requests[\s\S]*repo\.maven\.apache\.org/i.test(raw))return null;
+ const match=raw.match(/Retry-After:\s*(\d+)/i);
+ const retryAfterSeconds=match?Number(match[1]):null;
+ return {code:'MAVEN_RATE_LIMITED',retryable:false,retryAfterSeconds,error:`Dependency scan blocked by Maven Central rate limiting (HTTP 429). ${retryAfterSeconds?`Wait at least ${Math.ceil(retryAfterSeconds/60)} minutes before retrying.`:'Retry after the repository rate limit clears.'} Populate and reuse the local Maven cache before scanning. No dependency scan result is available.`};
+}
+module.exports={sanitize,responseError,save,mavenRateLimit};

@@ -12,7 +12,7 @@ export default function CICDNavigation() {
 
   return (
     <nav aria-label="CI/CD sections" className="flex flex-wrap gap-2 mb-6">
-      {[["/cicd", "Pipeline History"]].map(([to, label]) => (
+      {[["/cicd", "Pipeline History"], ["/dependencies", "Dependency Findings"], ["/iac", "IaC Findings"]].map(([to, label]) => (
         <Link
           key={to}
           to={to}

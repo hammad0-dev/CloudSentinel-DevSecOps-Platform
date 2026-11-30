@@ -41,7 +41,8 @@ router.get("/:projectId/history", auth, async (req, res) => {
        FROM deployment_history WHERE ${where} ORDER BY deployed_at DESC LIMIT 10`,
       params
     );
-    return res.json({ deployments: result.rows.map(row => ({ ...row, namespace: getProjectNamespace(projectId) })) });
+    const deployments = await Promise.all(result.rows.map(async row => ({ ...row, namespace: getProjectNamespace(projectId), ...await require("../services/stagingPortForward").browserAccess(projectId, row) })));
+    return res.json({ deployments });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }

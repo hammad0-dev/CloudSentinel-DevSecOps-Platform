@@ -1,8 +1,10 @@
+import { getBrowserStagingUrl } from "../utils/stagingUrl";
 import { useState, useEffect, useCallback } from "react";
 import PageHeader from "../components/PageHeader";
 import api from "../lib/api";
 import { ChevronDown, AlertTriangle, CheckCircle, Clock, XCircle, Play, ArrowRight, Server } from "lucide-react";
 import { Link } from "react-router-dom";
+import { getExecutionResultsLink } from "../utils/executionScan";
 
 const PIPELINE_STAGES = ["SAST", "Dependency", "IaC", "Deploy", "DAST"];
 
@@ -49,7 +51,6 @@ export default function CICDPipeline() {
   }, [loadData]);
 
   const latestPipeline = pipelines[0];
-  const latestDeployment = deployments[0];
 
   const getStatusIcon = (status) => {
     switch (status) {
@@ -113,21 +114,23 @@ export default function CICDPipeline() {
     });
 
     // Find deployment info for the Deploy node
-    const deployInfo = deployments.find(deployment => deployment.pipeline_execution_id === latestPipeline.id) || latestDeployment;
+    const deployInfo = deployments.find(deployment => String(deployment.pipeline_execution_id) === String(latestPipeline.id));
+
+    const stagingUrl = getBrowserStagingUrl(deployInfo?.staging_url, deployInfo?.browser_port);
 
     return (
       <div className="card p-6 overflow-x-auto mb-6">
         <div className="flex items-start justify-between mb-4 flex-wrap gap-2">
           <h3 className="font-bold">Latest Pipeline Workflow (Execution #{latestPipeline.id})</h3>
-          {deployInfo?.staging_url && deployInfo.status === "SUCCESS" && (
+          {stagingUrl && deployInfo.status === "SUCCESS" && (
             <a
-              href={deployInfo.staging_url}
+              href={stagingUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-green-500/10 border border-green-500/30 text-green-400 hover:bg-green-500/20 transition-colors"
             >
               <Server size={12} />
-              Live Staging: {deployInfo.staging_url}
+              Live Staging: {stagingUrl}
             </a>
           )}
         </div>
@@ -153,6 +156,12 @@ export default function CICDPipeline() {
                   {s.status === "Failed" && <AlertTriangle size={10} />}
                   {s.status}
                 </div>
+                {["SAST", "Dependency", "IaC", "DAST"].includes(s.name) && completedArray.includes(s.name) && (
+                  <Link
+                    className="text-xs underline text-[var(--accent-green)]"
+                    to={getExecutionResultsLink(s.name === "Dependency" ? "Dependency / SBOM" : s.name, selectedProjectId, latestPipeline.id)}
+                  >View findings</Link>
+                )}
                 {/* Deploy node: show generated badge */}
                 {s.name === "Deploy" && s.status === "Passed" && deployInfo && (
                   <div className="flex flex-col items-center gap-0.5 mt-1">

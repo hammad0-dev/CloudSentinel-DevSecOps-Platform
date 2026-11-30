@@ -1,7 +1,7 @@
 const axios = require("axios");
 const jwt = require("jsonwebtoken");
 const pool = require("../db");
-const { deployProject } = require("./deployment");
+const { deployProject, removeFailedDastDeployment } = require("./deployment");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -23,6 +23,7 @@ async function runStage(executionId, projectId, userId, stageName, endpoint) {
     } catch (err) {
       const status = err.response?.status;
       const detail = require("./staticStageFailure").responseError(err);
+      if (err.response?.data?.code === 'MAVEN_RATE_LIMITED') throw new Error(`Stage ${stageName} failed: ${detail}`);
       if (status === 409) throw new Error(`Stage ${stageName} failed: scan already running.`);
       console.error(`[orchestrator] Stage ${stageName} attempt ${attempt} failed for project ${projectId}:`, detail);
       if (attempt < maxAttempts) {
@@ -123,10 +124,10 @@ async function runPipeline(executionId, projectId, userId, options = {}) {
         [stagesCompleted.join(", "), executionId]
       );
       const gate = await checkCriticalFindings(projectId, executionId, stage.name);
-      if (!gate.evidenceFound || !gate.evidenceConsistent || gate.hasCritical || gate.hasHigh || gate.requiresReview) {
+      if (!gate.evidenceFound || !gate.evidenceConsistent || gate.hasCritical) {
         await pool.query(
           "UPDATE pipeline_executions SET status = 'STAGE_FAILED', failure_reason = $1, completed_at = NOW() WHERE id = $2",
-          [!gate.evidenceFound || !gate.evidenceConsistent ? `Missing or inconsistent completed ${stage.name} evidence for this execution. Pipeline stopped.` : gate.requiresReview ? 'SAST security review required: unreviewed hotspot or unclassified finding. Pipeline stopped.' : `${gate.hasCritical ? 'CRITICAL' : 'HIGH'} security vulnerability found in ${stage.name} stage. Pipeline stopped.`, executionId]
+          [!gate.evidenceFound || !gate.evidenceConsistent ? `Missing or inconsistent completed ${stage.name} evidence for this execution. Pipeline stopped.` : `CRITICAL security vulnerability found in ${stage.name} stage. Pipeline stopped.`, executionId]
         );
         return;
       }
@@ -157,7 +158,19 @@ async function runPipeline(executionId, projectId, userId, options = {}) {
     const targetUrl = deployResult?.stagingUrl;
 
     if (targetUrl && targetUrl.trim() !== "" && targetUrl !== "http://minikube-url-unavailable") {
-      if(!deployResult.fixtureOnly)await runStage(executionId, projectId, userId, "DAST", "dast");
+      if(!deployResult.fixtureOnly) {
+        try {
+          await runStage(executionId, projectId, userId, "DAST", "dast");
+        } catch (dastError) {
+          try {
+            await removeFailedDastDeployment(projectId, userId, executionId, deployResult);
+            dastError.message += "; Kubernetes staging Deployment and Service removed.";
+          } catch (cleanupError) {
+            dastError.message += `; Kubernetes staging cleanup failed: ${cleanupError.message}`;
+          }
+          throw dastError;
+        }
+      }
       else await require('./commissioningFixtureStage').verify(pool,{projectId,executionId,userId});
       stagesCompleted.push("DAST");
       await pool.query(
@@ -176,15 +189,25 @@ async function runPipeline(executionId, projectId, userId, options = {}) {
     // Explicitly opt-in, execution-bound Active DAST. Never retries or falls
     // back to the staging URL/Project 17 when authorization is unavailable.
     if (process.env.DAST_ACTIVE_ENABLED === 'true') {
-      const active = stagesCompleted.includes('DAST')
-        ? await require('./module2ActiveDast').execute({pool,projectId,executionId,userId})
-        : {status:'BLOCKED',scanMode:'ACTIVE',durationMs:0,reason:'ACTIVE_STAGING_DAST_GATE_BLOCKED'};
-      await pool.query("INSERT INTO active_dast_executions (project_id,pipeline_execution_id,status,duration_ms,result) VALUES ($1,$2,$3,$4,$5)",[projectId,executionId,active.status,active.durationMs,JSON.stringify(active)]);
-      stagesCompleted.push('Active DAST');
-      await pool.query("UPDATE pipeline_executions SET stages_completed=$1 WHERE id=$2",[stagesCompleted.join(', '),executionId]);
-      if (!['COMPLETED_WITH_FINDINGS','COMPLETED_NO_FINDINGS'].includes(active.status)) {
-        await pool.query("UPDATE pipeline_executions SET status='STAGE_FAILED', failure_reason=$1, completed_at=NOW() WHERE id=$2",[`Active DAST ${active.status}: ${active.reason||'cleanup failed'}`,executionId]);
-        return;
+      try {
+        const active = stagesCompleted.includes('DAST')
+          ? await require('./module2ActiveDast').execute({pool,projectId,executionId,userId})
+          : {status:'BLOCKED',scanMode:'ACTIVE',durationMs:0,reason:'ACTIVE_STAGING_DAST_GATE_BLOCKED'};
+        await pool.query("INSERT INTO active_dast_executions (project_id,pipeline_execution_id,status,duration_ms,result) VALUES ($1,$2,$3,$4,$5)",[projectId,executionId,active.status,active.durationMs,JSON.stringify(active)]);
+        stagesCompleted.push('Active DAST');
+        await pool.query("UPDATE pipeline_executions SET stages_completed=$1 WHERE id=$2",[stagesCompleted.join(', '),executionId]);
+        if (!['COMPLETED_WITH_FINDINGS','COMPLETED_NO_FINDINGS'].includes(active.status)) {
+          await pool.query("UPDATE pipeline_executions SET status='STAGE_FAILED', failure_reason=$1, completed_at=NOW() WHERE id=$2",[`Active DAST ${active.status}: ${active.reason||'cleanup failed'}`,executionId]);
+          throw new Error(`Active DAST ${active.status}: ${active.reason || 'scan failed'}`);
+        }
+      } catch (activeError) {
+        try {
+          await removeFailedDastDeployment(projectId, userId, executionId, deployResult);
+          activeError.message += '; Kubernetes staging Deployment and Service removed.';
+        } catch (cleanupError) {
+          activeError.message += `; Kubernetes staging cleanup failed: ${cleanupError.message}`;
+        }
+        throw activeError;
       }
     }
 

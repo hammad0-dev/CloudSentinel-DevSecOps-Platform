@@ -56,3 +56,27 @@ test('positive and failing checks change assessment rate without counting their 
  assert.equal(c.owaspMetrics.FAIL,1);assert.equal(c.matching.docker.matched,1);
  assert.equal(c.matching.cisControls.matched,1);assert.equal(c.cisControls.find(x=>x.id==='CIS-4').status,'CONTROL_GAP');
 });
+test('verified score weights frameworks equally and gives no credit to missing evidence',()=>{
+ const {result}=require('../services/governance/complianceResult');
+ const categories=[{id:'A01',framework:'OWASP'},{id:'A02',framework:'OWASP'}];
+ const checks=['PASS','FAIL','NOT_ASSESSED','NOT_APPLICABLE'].map((status,i)=>({project_id:1,id:`check-${i}`,status}));
+ const c=result([],p,categories,checks);
+ assert.equal(c.score.owasp.percentage,0);
+ assert.equal(c.score.cis.percentage,33.33);
+ assert.equal(c.score.percentage,16.67);
+ assert.equal(c.score.cis.applicable,3);
+ assert.equal(c.score.cis.assessed,2);
+ assert.equal(result([],p,categories,[]).score.percentage,0);
+ assert.equal(result([],[],[],[]).score.percentage,0);
+ assert.equal(c.overall.passRate,50);
+});
+test('combined matching score uses distinct matched OWASP and CIS categories out of 28',()=>{
+ const f=finding('DAST');
+ const c=buildCompliance([f,{...f,id:'duplicate',fingerprint:'duplicate'}],p);
+ assert.equal(c.matchingScore.matched,c.matching.owasp.matched+c.matching.cisControls.matched);
+ assert.equal(c.matchingScore.total,28);
+ assert.equal(c.matchingScore.percentage,Math.round(c.matchingScore.matched*10000/28)/100);
+ assert.equal(c.matching.owasp.matched,1);
+ assert.equal(c.matchingScore.percentage,7.14);
+ assert.equal(buildCompliance([],p).matchingScore.percentage,0);
+});

@@ -47,6 +47,8 @@ function pdf(snapshot,kind) {
   if(!snapshot.recentScans.length)line('No imported assessment records in the selected scope.');
   for(const s of snapshot.recentScans)line(`${s.project_name} | ${s.source} #${s.scan_id} | ${new Date(s.scanned_at).toISOString()} | ${s.details_complete?'Details verified':'Incomplete or unavailable historical details'} | ${s.source_status}`);
   if(kind==='compliance') {
+   const score=snapshot.compliance.matchingScore;
+   if(score){heading('Combined OWASP + CIS matching score');line(`Matching score: ${score.percentage}% (${score.matched}/${score.total} categories and controls matched).`);line(score.methodology);}
    const overall=snapshot.compliance.overall;
    if(overall){heading('Overall compliance assessment');line(`Compliance pass rate: ${overall.passRate===null?'Not assessed':overall.passRate+'%'}. Coverage: ${overall.coverage===null?'Not assessed':overall.coverage+'%'}. PASS ${overall.PASS}; FAIL ${overall.FAIL}; NOT_ASSESSED ${overall.NOT_ASSESSED}; ERROR ${overall.ERROR}.`);line(overall.methodology);}
    const matching=snapshot.compliance.matching;

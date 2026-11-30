@@ -526,6 +526,8 @@ async function deployProject(projectId, userId, options = {}) {
       await require('./stageProvenance').attest(pool,{projectId,executionId:pipelineExecutionId,userId},'Deploy',deployed.rows[0].id,{commit:sourceCommit,reports:[{kind:'generated-staging-verification',bytes:Buffer.from(JSON.stringify({sourceCommit,localImageId,runningImageId,artifact:provenance.artifact.sha256,stagingUrl}))}],reportHash:require('./deploymentEligibility').digest({sourceCommit,localImageId,runningImageId,artifact:provenance.artifact.sha256,stagingUrl}),tool:`Pinned nginx image; built ${localImageId}; running ${runningImageId}`});
     }
 
+    await require("./stagingPortForward").browserAccess(projectId, { status: "SUCCESS", app_name: safeAppName });
+
     // 12. Update project's target_url for DAST
     await pool.query(
       "UPDATE projects SET target_url = $1 WHERE id = $2 AND user_id = $3",
@@ -561,4 +563,36 @@ async function deployProject(projectId, userId, options = {}) {
   }
 }
 
-module.exports = { deployProject, detectContainerPort, generateDockerfileContent, generateK8sManifests, getProjectNamespace };
+// Remove only the staging workload belonging to the failed execution.
+async function removeFailedDastDeployment(projectId, userId, executionId, deployed, options = {}) {
+  const db = options.pool || pool;
+  const execute = options.runCmd || runCmd;
+  const namespace = getProjectNamespace(projectId);
+  if (!Number.isInteger(executionId) || executionId <= 0 || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(deployed?.safeAppName || "") || !deployed.imageTag) {
+    throw new Error("Missing execution-bound deployment identity for DAST cleanup");
+  }
+  const latest = await db.query(
+    `SELECT d.pipeline_execution_id, d.image_tag FROM deployment_history d
+     JOIN projects p ON p.id=d.project_id WHERE d.project_id=$1 AND p.user_id=$2
+     AND d.app_name=$3 AND d.status='SUCCESS' ORDER BY d.deployed_at DESC,d.id DESC LIMIT 1`,
+    [projectId, userId, deployed.safeAppName]
+  );
+  const record = latest.rows[0];
+  if (!record || Number(record.pipeline_execution_id) !== executionId || record.image_tag !== deployed.imageTag) {
+    throw new Error("DAST cleanup refused: deployment has been replaced or ownership changed");
+  }
+  const ns = JSON.parse(await execute("verify cleanup namespace", "kubectl", ["get", "namespace", namespace, "-o", "json"], undefined, 30000));
+  require('./kubernetesNamespace').assertNamespaceOwnership(ns, projectId);
+  const live = await execute("verify cleanup deployment", "kubectl", ["get", "deployment", deployed.safeAppName, "--namespace", namespace, "--ignore-not-found", "-o", "json"], undefined, 30000);
+  if (live.trim()) assertDeploymentImage(JSON.parse(live), deployed.safeAppName, deployed.imageTag);
+  // Keep the namespace and unrelated workloads. Deleting the Deployment cascades to its pods.
+  await execute("delete failed DAST staging", "kubectl", ["delete", `deployment/${deployed.safeAppName}`, `service/${deployed.safeAppName}`, "--namespace", namespace, "--ignore-not-found", "--wait=true", "--timeout=60s"], undefined, 90000);
+  await db.query(
+    `UPDATE deployment_history SET status='REMOVED', failure_reason=$1
+     WHERE project_id=$2 AND app_name=$3 AND status='SUCCESS'`,
+    [`Staging removed after DAST failed for pipeline #${executionId}`, projectId, deployed.safeAppName]
+  );
+  require('./stagingPortForward').stop(projectId);
+}
+
+module.exports = { removeFailedDastDeployment, deployProject, detectContainerPort, generateDockerfileContent, generateK8sManifests, getProjectNamespace };

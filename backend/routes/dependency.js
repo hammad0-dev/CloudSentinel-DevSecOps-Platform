@@ -418,6 +418,8 @@ router.post("/scan/:projectId", auth, async (req, res) => {
     if (cloneTarget && fs.existsSync(cloneTarget)) {
       fs.rmSync(cloneTarget, { recursive: true, force: true });
     }
+    const rateLimit=require('../services/staticStageFailure').mavenRateLimit(error);
+    if(rateLimit)return res.status(503).json(rateLimit);
     return res.status(500).json({ error: error.message || "Dependency scan failed" });
   }
 });

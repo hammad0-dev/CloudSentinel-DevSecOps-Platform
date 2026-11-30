@@ -286,6 +286,7 @@ const boot = async () => {
 
   app.listen(port, () => {
     console.log(`CloudSentinel API listening on http://localhost:${port}`);
+    require("./services/stagingPortForward").start(pool);
     console.log(`Health check: http://localhost:${port}/api/health`);
     require('./services/provenanceRecovery').start(pool,require('./services/orchestrator').runPipeline).catch(()=>console.error('[provenance-recovery] Startup unavailable; provenance dispatch blocked'));
   });

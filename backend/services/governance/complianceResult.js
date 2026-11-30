@@ -34,6 +34,11 @@ function result(findings,projects,owasp,projectControls){
  overall.methodology='Supported assessment pass rate = Docker PASS / (PASS + FAIL). Coverage = assessed Docker project-control slots / applicable registered Docker slots. OWASP category matching and category assessments are reported separately, not added to Docker checks. Null means no assessed requirements. Pipeline success and missing findings do not create PASS. Unresolved exact violations override positive checks; accepted risk remains unresolved. This registered subset is not certification.';
 
  const owaspMetrics=metrics(owaspSlots);owaspMetrics.methodology='OWASP pass rate = passed project-category slots / (passed + failed slots). Coverage = assessed / applicable project-category slots. Only unresolved confirmed mapped violations establish FAIL; no whole-category positive adapter exists. Distinct category matching uses a separate denominator of ten.';
- return {unique,owaspSlots,benchmark,owaspMetrics,benchmarkMetrics:metrics(benchmark),overall};
+ const benchmarkMetrics=metrics(benchmark);
+ const frameworkScore=m=>({percentage:m.applicable?Math.round(10000*m.PASS/m.applicable)/100:0,passed:m.PASS,applicable:m.applicable,assessed:m.assessed,coverage:m.coverage??0});
+ const owaspScore=frameworkScore(owaspMetrics),cisScore=frameworkScore(benchmarkMetrics);
+ const score={percentage:Math.round((owaspScore.percentage+cisScore.percentage)*50)/100,owasp:owaspScore,cis:cisScore,
+  methodology:'Verified compliance score = 50% OWASP + 50% CIS Docker registered subset. Each framework score = passed / applicable project-control slots × 100. Failed, unassessed and error slots earn no credit; verified non-applicable slots are excluded. No applicable evidence earns 0% verified credit. Mapping percentages measure finding associations and do not earn compliance credit. This score is not certification.'};
+ return {unique,owaspSlots,benchmark,owaspMetrics,benchmarkMetrics,overall,score};
 }
 module.exports={uniqueFindings,unresolved,result};

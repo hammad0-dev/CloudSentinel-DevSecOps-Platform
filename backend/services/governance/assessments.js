@@ -88,11 +88,15 @@ function buildCompliance(findings,projects=[],targets=[],observations=[],f={},as
   cisControls:{framework:'CIS Controls',version:'8',matched:associations.filter(c=>c.findings>0).length,total:18,supportedMappingControls:associations.length,percentage:Math.round(associations.filter(c=>c.findings>0).length*10000/18)/100,meaning:'Distinct top-level controls with finding associations; not benchmark assessments'},
   docker:{framework:docker.name,version:docker.version,matched:controls.filter(c=>c.findings>0).length,total:cis.length,percentage:Math.round(controls.filter(c=>c.findings>0).length*10000/cis.length)/100,meaning:'Registered Docker requirements with mapped findings; not the full benchmark'}
  };
+ const matched=matching.owasp.matched+matching.cisControls.matched;
+ const total=matching.owasp.total+matching.cisControls.total;
+ const matchingScore={matched,total,percentage:Math.round(matched*10000/total)/100,
+  methodology:'Combined matching score = (matched OWASP categories + matched CIS Controls) / (10 + 18) × 100. Each category or control counts once within its framework. Matches indicate findings associated with a category or control; they do not indicate passed compliance checks.'};
  const totals=evaluation.benchmarkMetrics;
  const selected=f.assessment?assessedControls.filter(c=>c.status===f.assessment):assessedControls;
  const benchmarks=[{id:docker.id,name:docker.name,version:docker.version,targetTechnology:docker.targetTechnology,scope:docker.scope,reference:docker.reference,supportedControls:cis.filter(c=>c.check).length,registeredControls:cis.length,metrics:totals}];
  return {version:framework,owaspVersion:version,availableOwaspVersions:OWASP_VERSIONS,owasp,cis:controls,unmapped:findings.filter(row=>!isMapped(row)).length,
-  matching,overall:evaluation.overall,owaspMetrics:evaluation.owaspMetrics,owaspProjectCategories:evaluation.owaspSlots,cisControls:associations,uniqueVulnerabilities:evaluation.unique.length,sourceObservations:evaluation.unique.flatMap(r=>r.observations),
+  matching,matchingScore,score:evaluation.score,overall:evaluation.overall,owaspMetrics:evaluation.owaspMetrics,owaspProjectCategories:evaluation.owaspSlots,cisControls:associations,uniqueVulnerabilities:evaluation.unique.length,sourceObservations:evaluation.unique.flatMap(r=>r.observations),
   unmappedFindingIds:findings.filter(row=>!isMapped(row)).flatMap(row=>row.memberIds||[String(row.id)]),benchmarks,metrics:totals,
   projectControls:selected,byProject:projects.map(p=>{const rows=assessedControls.filter(c=>String(c.project_id)===String(p.id));return {id:p.id,name:p.name,...metrics(rows)};}),
   gaps:assessedControls.filter(c=>c.status==='FAIL'||c.status==='ERROR'),
