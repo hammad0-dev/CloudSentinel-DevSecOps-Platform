@@ -74,8 +74,11 @@ export default function Proof() {
             <ol className="flex flex-wrap items-center gap-2">
               {PIPELINE.map((s, i) => (
                 <li key={s} className="flex items-center gap-2">
-                  <span className="body-5 rounded-lg border border-[#313131] bg-[#000000] px-3 py-2">{s}</span>
-                  {i < PIPELINE.length - 1 && <ArrowRight size={16} className="lp-muted" aria-hidden="true" />}
+                  <span className="body-5 rounded-lg border border-[#313131] bg-[#000000] px-3 py-2">
+                    <span className="lp-accent sm:hidden" aria-hidden="true">{i + 1} </span>
+                    {s}
+                  </span>
+                  {i < PIPELINE.length - 1 && <ArrowRight size={16} className="lp-muted hidden sm:block" aria-hidden="true" />}
                 </li>
               ))}
             </ol>
