@@ -140,6 +140,31 @@ const RULES = [
       return out;
     },
   },
+  {
+    // Every admission Kyverno blocked in a project namespace (Enforce), one active alert per namespace + policy.
+    name: "kyverno_admission_denied",
+    severity: "HIGH",
+    source: "kyverno",
+    threshold: 1,
+    windowMs: 15 * MIN,
+    description: "Kyverno blocked a resource in a project namespace (Enforce policy)",
+    evaluate({ k8s, now }) {
+      const out = [], seen = new Set();
+      for (const e of k8s?.kyvernoEvents || []) {
+        const at = e.lastTimestamp || e.eventTime || e.metadata?.creationTimestamp;
+        if (!inWindow(at, now, this.windowMs) || !/block|denied/i.test(String(e.message || ""))) continue;
+        const ns = e.involvedObject?.namespace || e.metadata?.namespace;
+        const project = projectFromNamespace(ns);
+        if (!project) continue;
+        const policy = String(e.involvedObject?.kind === "ClusterPolicy" || e.involvedObject?.kind === "Policy" ? e.involvedObject?.name : (String(e.message || "").match(/polic(?:y|ies)\s+([a-z0-9-]+)/i) || [])[1] || "unknown").slice(0, 100);
+        const key = `deny:${ns}:${policy}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ key, projectId: project, details: { namespace: ns, policy, component: `Namespace ${ns} (policy ${policy})`, eventAt: at, sample: String(e.message || "").slice(0, 300) } });
+      }
+      return out;
+    },
+  },
 ];
 
 function evaluateRules({ events = [], k8s = null, now = Date.now(), rules = RULES } = {}) {

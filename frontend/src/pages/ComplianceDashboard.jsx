@@ -7,9 +7,8 @@ import { Download, FileJson } from "lucide-react";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useProjectSelection } from "../lib/projectSelection";
-import { Card, ErrorState, Kpi, KpiGrid, Loading, PageHeader, PercentBar, ProjectSelector, SelectionGate, Table } from "../components/ui";
+import { Card, ErrorState, Kpi, KpiGrid, Loading, PageHeader, PercentBar, ProjectSelector, ScoreInfo, SelectionGate, Table } from "../components/ui";
 import { owaspCardText } from "../utils/owaspSummary";
-import { categoryShares } from "../utils/views";
 
 const sources = ["SAST", "DEPENDENCY", "IAC", "IMAGE", "DAST", "ACTIVE_DAST"];
 const sourceName = { DEPENDENCY: "Dependencies", IAC: "IaC", IMAGE: "Image", ACTIVE_DAST: "Active DAST" };
@@ -29,10 +28,14 @@ function Controls({ title, rows, framework }) {
   ]} /></Card>;
 }
 
+// Per-category pass rate = assessed slots passed / assessed slots (project x category, from the backend). A category
+// nobody could assess shows why instead of a percentage.
 export function CategoryBars({ title, rows, empty }) {
-  const shares = categoryShares(rows);
-  return <Card title={title} subtitle="Share of mapped findings per category (not a pass rate)">
-    {shares.length ? <div className="space-y-3">{shares.map((r) => <PercentBar key={r.id} label={`${r.id} ${r.name || ""}`} value={r.percent} tone="warn" detail={`${r.findings} finding${r.findings === 1 ? "" : "s"}`} />)}</div>
+  const list = (rows || []).filter((r) => r && (r.assessed !== undefined || r.passRate !== undefined));
+  return <Card title={title} subtitle="Pass rate = assessed controls passed / assessed controls">
+    {list.length ? <div className="space-y-3">{list.map((r) => <PercentBar key={r.id} label={`${r.id} ${r.name || ""}`} value={r.passRate ?? null} emptyText="No assessed controls"
+      tone={r.passRate === null || r.passRate === undefined ? "info" : r.passRate >= 80 ? "ok" : r.passRate >= 50 ? "warn" : "bad"}
+      detail={r.assessed ? `${r.passed} passed, ${r.failed} failed of ${r.assessed} assessed${r.notAssessed ? ` · ${r.notAssessed} unassessed` : ""}` : `Unassessed: ${r.notAssessedReason || "no recorded check"}`} />)}</div>
       : <p className="text-sm text-[var(--text-secondary)]">{empty}</p>}
   </Card>;
 }
@@ -77,18 +80,18 @@ export default function ComplianceDashboard() {
       {data && compliance ? <>
         <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)] gap-4">
           <section className="card p-5 text-center space-y-2 flex flex-col justify-center" aria-label="Compliance score">
-            <p className="kpi-label">Compliance score</p>
+            <p className="kpi-label">Controls pass rate</p>
             <p className={`text-5xl font-bold ${overall.passRate == null ? "text-[var(--text-tertiary)]" : overall.passRate >= 80 ? "tone-ok" : overall.passRate >= 50 ? "tone-warn" : "tone-bad"}`}>{percentage(overall.passRate ?? null)}</p>
             <p className="text-xs text-[var(--text-secondary)]">Docker assessment pass rate · Failed controls: {overall.FAIL || 0} · Unmapped findings: {compliance.unmapped}</p>
           </section>
           <div className="space-y-3">
             <KpiGrid>
+              <Kpi label="Security score" value={data.score?.value == null ? null : `${data.score.value}/100`} tone={data.score?.value == null ? undefined : data.score.value >= 80 ? "ok" : data.score.value >= 60 ? "warn" : "bad"} hint={<ScoreInfo score={data.score} />} />
               <Kpi label="Controls passed" value={overall.PASS || 0} tone="ok" />
               <Kpi label="Controls failed" value={overall.FAIL || 0} tone={overall.FAIL ? "bad" : undefined} />
               <Kpi label="Without assessment" value={overall.NOT_ASSESSED || 0} />
               <Kpi label="Open findings" value={openFindings} tone={openFindings ? "warn" : undefined} />
               <Kpi label="OWASP categories hit" value={mappedOwasp.length} hint={`of ${compliance.owasp.length}`} />
-              <Kpi label="CIS controls hit" value={mappedCis.length} hint="of 18" />
             </KpiGrid>
             <p className="text-xs text-[var(--text-secondary)]">Sources: {sources.map((source) => `${sourceName[source] || source} ${data.bySource.find((s) => s.name === source)?.value || 0}`).join(" · ")}</p>
             <p className="text-xs text-[var(--text-secondary)]">Assessed controls: {overall.assessed || 0}/{overall.applicable || 0} · Coverage: {percentage(overall.coverage)} · Errors: {overall.ERROR || 0}</p>
@@ -99,8 +102,8 @@ export default function ComplianceDashboard() {
           <FrameworkCard title="CIS Controls" value={compliance.matching?.cisControls?.percentage ?? 0} description={`${compliance.matching?.cisControls?.matched || 0}/18 controls matched · Docker ${metrics.assessed || 0}/${metrics.applicable || 0} assessed project-control slots · ${metrics.PASS || 0} passed · ${metrics.FAIL || 0} failed`} note={`Control matching · Docker pass rate: ${percentage(metrics.passRate)}`} />
         </div>
         <div className="grid lg:grid-cols-2 gap-4">
-          <CategoryBars title={`${compliance.version || "OWASP Top 10"} by category`} rows={compliance.owasp} empty="No findings mapped to an OWASP category." />
-          <CategoryBars title="CIS Controls by control" rows={compliance.cisControls || []} empty="No findings mapped to a CIS control." />
+          <CategoryBars title={`${compliance.version || "OWASP Top 10"} by category`} rows={compliance.owasp} empty="No OWASP categories are registered." />
+          <CategoryBars title={`${compliance.benchmarks?.[0]?.name || "CIS Docker Benchmark"} by control`} rows={compliance.cis || []} empty="No CIS controls are registered." />
         </div>
         <Controls title="Mapped OWASP Controls" rows={mappedOwasp} framework={compliance.version} />
         <Controls title="Mapped CIS Controls" rows={mappedCis} framework="CIS Controls v8 (associations)" />

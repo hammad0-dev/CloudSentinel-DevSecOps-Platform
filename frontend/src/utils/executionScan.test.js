@@ -18,7 +18,8 @@ test("historical result links read saved evidence instead of newer scan results"
   const api = { get: async url => { calls.push(url); return { data: { scans: { iac: scan }, findings: { iac: [finding] } } }; } };
   const response = await executionResultsApi(api, 8, 17).get("/iac/8");
   assert.deepEqual(calls, ["/reports/projects/8/executions/17"]);
-  assert.deepEqual(response.data.findings, [finding]);
+  assert.deepEqual(response.data.findings, [{ ...finding, duplicate_count: 1 }]);
+  assert.deepEqual(response.data.summary, { total: 1, critical: 0, high: 1, medium: 0, low: 0, unknown: 0, rawRecords: 1 });
   assert.equal(response.data.latestScan.id, 3);
   assert.equal(executionResultsApi(api, 8, null), api);
 });
@@ -34,4 +35,15 @@ test("Container image section links to the execution-bound image results view", 
   assert.deepEqual(v.bySeverity, { HIGH: 1, LOW: 1 }); assert.equal(v.fixable, 1); assert.equal(v.result, "PASSED");
   assert.equal(v.imageTag, "cloudsentinel-p-8:17"); assert.match(v.rule.blocks, /HIGH when a fix/);
   assert.equal(imageScanView({}).scan, null);
+});
+
+test("historical Dependency and IaC rows are de-duplicated and the totals match the rows", () => {
+  const dup = { cve_id: "CVE-1", pkg_name: "lodash", pkg_version: "4.17.20", severity: "HIGH" };
+  const dep = executionScanData({ scans: { dependency: { id: 5, status: "COMPLETED" } }, findings: { dependency: [dup, { ...dup, severity: "CRITICAL" }, { ...dup, cve_id: "CVE-2", severity: "LOW" }] } }, "dependency");
+  assert.equal(dep.vulnerable.length, 2);
+  assert.deepEqual([dep.summary.total, dep.summary.critical, dep.summary.low, dep.summary.rawRecords], [2, 1, 1, 3]);
+  assert.equal(dep.vulnerable.find((v) => v.cve_id === "CVE-1").duplicate_count, 2);
+  const row = { misconfig_id: "DS002", config_file: "Dockerfile", start_line: 1, severity: "HIGH" };
+  const iac = executionScanData({ scans: { iac: { id: 6, status: "COMPLETED" } }, findings: { iac: [row, row, { ...row, start_line: 9 }] } }, "iac");
+  assert.deepEqual([iac.findings.length, iac.summary.total, iac.summary.high, iac.summary.rawRecords], [2, 2, 2, 3]);
 });

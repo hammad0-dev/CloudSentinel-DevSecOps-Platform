@@ -114,7 +114,7 @@ export default function AutoDeployPanel({ projectId, onLinkProject }) {
       {open && safeLiveUrl(d.liveUrl) && <p>Live URL: <a className="text-emerald-300 underline break-all" href={safeLiveUrl(d.liveUrl)} target="_blank" rel="noopener noreferrer">{safeLiveUrl(d.liveUrl)}</a></p>}
       {liveUrlView(d).status === 'pending' && <p className="text-sm text-slate-400">{liveUrlView(d).text}</p>}
       {d.status === 'ACTIVE' && healthText(d.health) && <p className={`text-sm ${d.health.status === 'healthy' ? 'text-emerald-300' : 'text-amber-300'}`}>{healthText(d.health)}</p>}
-      <p>Deployment: <span className={`pill pill-${deploymentView(state).tone}`}>{deploymentView(state).label}</span>{d.architecture ? ` • ${d.architecture}` : ''}{d.estimatedHourlyCost !== null ? ` • about USD ${d.estimatedHourlyCost.toFixed(3)} per hour` : ''}</p>
+      <p>Deployment: <span className={`pill pill-${deploymentView(state).tone}`}>{deploymentView(state).label}</span>{d.architecture ? ` • ${d.architecture}` : ''}{Number.isFinite(d.estimatedHourlyCost) ? ` • about USD ${d.estimatedHourlyCost.toFixed(3)} per hour` : ''}</p>
       {open && d.expiresAt && <p>Auto-destroy: {bothZones(d.expiresAt)} ({countdown(d.expiresAt, now)})</p>}
       {d.destroyedAt && <p className="text-sm text-slate-400">Destroyed {bothZones(d.destroyedAt)}</p>}
       {d.error && <p className="text-amber-300 text-sm">{d.error}</p>}

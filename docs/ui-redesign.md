@@ -137,12 +137,60 @@ When a secret's expiry date is within `SECRETS_EXPIRY_WARN_DAYS` (default 14) or
   - `alert()` popups are replaced by toasts.
 - **`/findings`, `/analytics`, `/reports`:** the remembered project selector. The URL still drives the query.
 
+## UI review fixes
+
+- **Security score:** one definition, used by the Dashboard, Analytics, Compliance and the reports; see
+  [security-score.md](security-score.md). "How this is calculated" is shown next to the score on every page.
+- **De-duplication:**
+  - Findings page and exports: one row per project + rule / CVE + location, with every scanner listed.
+  - Dependency and IaC pages: rows from the latest completed scan only, with one row per CVE + package + version or
+    per rule + file + line. Totals are computed from those rows, and the page says how many duplicates were merged.
+  - Before this, rows from every past scan were returned. On the local data that was 403 rows for 119 unique
+    dependency findings, and 218 rows for 67 unique IaC findings.
+- **Compliance pass rate per category:** assessed controls passed / assessed controls, for each OWASP category and
+  CIS Docker control.
+  - OWASP: a project-category slot passes when the project has a complete scan from a scanner that can detect that
+    category and the scan found no unresolved violation. It fails when there is an unresolved mapped violation.
+  - Categories no scanner covers (Insecure Design, Logging and Monitoring Failures, Mishandling of Exceptional
+    Conditions) say "No assessed controls" and give the reason.
+- **Language detection:** the majority by bytes among programming languages, from GitHub's `/languages` endpoint.
+  HTML, CSS and templates never count. Python manifests set the framework (FastAPI, Flask, Django).
+- **Promote card:** one short plain sentence, for example "Skipped: shared EKS environment not running". It never
+  contains environment variable names and is never cut off.
+- **Cloud page:**
+  - the EKS deployment and live URL stay on top;
+  - network, eligibility evidence, CIDR, network review and the manual Workload panel are in a collapsed
+    "Advanced (admin)" section, loaded only when it is opened;
+  - AWS account IDs are masked in every API response before display (`frontend/src/lib/redact.js`).
+- **SAST page:** a completed scan with 0 findings reads "Scan clean, no findings". Dates are in local time. Medium
+  findings are no longer counted as Info.
+- **Monitoring alerts from real events** (`backend/services/eventAlerts.js`, plus a Kyverno rule in
+  `threatDetection.js`):
+  - blocked runs (HIGH) and NEEDS FIX runs (MEDIUM);
+  - open hardcoded-secret findings from SAST and IaC (at least HIGH);
+  - each Kyverno-blocked admission in a project namespace (HIGH);
+  - CloudTrail suspicious API calls: stopped logging, deleted trails or flow logs, world-open ingress, new access
+    keys, policy attachments, failed console sign-ins, root use. Only when `CLOUDTRAIL_ALERTS=on`; read-only
+    `lookup-events`; off by default.
+  - Each alert has a severity, the affected component, the event time and a dedupe key.
+- **Loki status:** `GET /monitoring/logs/status` answers in plain words (reachable / unreachable / not configured),
+  and the Monitoring page shows a banner when Loki is not reachable.
+- **Add secret** (`POST /secrets/projects/:id/secrets`, owner or admin):
+  - stores the secret in a Kubernetes Secret, in AWS Secrets Manager (KMS-encrypted; on EKS also as an ExternalSecret
+    so pods can use it), or both;
+  - rotation days and expiry date are set at creation;
+  - the value goes to kubectl or `scripts/create-secret.sh` on stdin only, and is never returned, logged or shown again;
+  - the dialog states the encryption that applies: on Minikube a Kubernetes Secret is base64 only, not encrypted at rest;
+  - for Minikube projects, Secrets Manager is offered only when `SECRETS_AWS_ENABLED=on`.
+- **Robustness:**
+  - a panel that cannot render the data it receives shows an error card instead of blanking the page;
+  - the Auto deploy panel no longer crashes when the cost estimate is missing.
+
 ## Still not provided
 
 | Missing | Where | What the page does now |
 |---|---|---|
 | The load-balancer hostname, RBAC and usage for EKS in `GET /cluster/projects/:id/kubernetes` | Kubernetes on EKS | Load balancer shown as assigned / pending; the URL comes from the auto-deploy status |
-| A pass rate per OWASP category or CIS control | Compliance | Bars show each category's share of the mapped findings |
 | Search with several terms in `GET /governance/findings` | Secrets: hardcoded secrets | Five single-term searches merged on the page |
 | Projects shared with members on pages other than Secrets | Every other page | Members see shared projects on the Secrets page only; the other endpoints remain owner-only |
 

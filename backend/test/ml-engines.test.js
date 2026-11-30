@@ -659,7 +659,7 @@ test("SAST results API: the default engine never asks SonarQube for metrics; it 
   const latest = { row: { scan_engine: "ml", model: { name: "ml-sast-v3-ensemble", version: "3.0.0", sha256: SHA, status: "trained" } } };
   routePool = { query: async (sql) => {
     if (sql.startsWith("SELECT id FROM projects")) return { rows: [{ id: 11 }] };
-    if (sql.startsWith("SELECT completed_at FROM scan_history")) return { rows: [{ completed_at: "2026-11-22T10:00:00Z" }] };
+    if (sql.startsWith("SELECT status, started_at, completed_at FROM scan_history")) return { rows: [{ status: "COMPLETED", started_at: "2026-11-22T09:58:00Z", completed_at: "2026-11-22T10:00:00Z" }] };
     if (sql.startsWith("SELECT scan_engine, tool_provenance->'model' AS model FROM scan_history")) return { rows: latest.row ? [latest.row] : [] };
     if (sql.includes("FROM scan_results sr")) return { rows: [] };
     throw new Error(`unexpected SQL: ${sql.slice(0, 80)}`);

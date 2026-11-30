@@ -87,6 +87,7 @@ function assertWrite(args, ns) {
   const nsAt = args.indexOf('-n');
   if (nsAt < 0 || args[nsAt + 1] !== ns) throw new Error('write outside the project namespace');
   const ok = (args[0] === 'patch' && args[1] === 'secret' && NAME_RE.test(args[2]) && args.includes('--patch-file'))
+    || (args[0] === 'create' && args[1] === '-f' && args[2] === '/dev/stdin' && args.length === 5)
     || (args[0] === 'annotate' && args[1] === 'externalsecret' && NAME_RE.test(args[2]) && /^force-sync=\d+$/.test(args[3]))
     || (args[0] === 'rollout' && args[1] === 'restart' && /^deployment\/[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(args[2]));
   if (!ok) throw new Error('write not allowed');
@@ -216,7 +217,8 @@ async function list(pool, user, id, given) {
     status: listing.status, ...(listing.reason ? { reason: listing.reason } : {}), observedAt: now.toISOString(), expiryWarnDays: inv.warnDays(deps.env),
     policiesAvailable: state.policiesAvailable, typePoliciesAvailable: state.typePoliciesAvailable,
     typePolicies: [...state.types.values()].map(r => ({ type: r.secret_type, rotationDays: r.rotation_days, updatedAt: iso(r.updated_at) })),
-    secrets: decorate(listing.secrets, state, a, usedByMap(injection), now), injection } };
+    secrets: decorate(listing.secrets, state, a, usedByMap(injection), now), injection,
+    create: { targets: awsAvailable(t, deps.env) ? ['kubernetes', 'aws-secrets-manager', 'both'] : ['kubernetes'], encryption: Object.fromEntries(['kubernetes', 'aws-secrets-manager', 'both'].map(x => [x, encryptionText(t.kind, x)])) } } };
 }
 
 async function findSecret(pool, a, namespace, name, deps) {
@@ -342,6 +344,79 @@ async function rotate(pool, user, id, name, body, given) {
   return { code: 200, body: { projectId: a.projectId, namespace: t.namespace, name, cluster: t.kind, target, keysRotated: keys.length, restarted, versionId, rotatedAt, rotatedBy: user.email || `user:${user.id}`, role: a.role } };
 }
 
+// ---- add a secret (FR-20.1) -------------------------------------------------------------------------------------
+// targets: kubernetes (a Secret in the project namespace), aws-secrets-manager (KMS-encrypted; on EKS also an
+// ExternalSecret so pods can use it), both. The values go only to kubectl / the creation script on stdin (private
+// file); the response and the log carry the key COUNT, never names' values. Policy (rotation, expiry) set at creation.
+const awsAvailable = (t, env) => t.kind === 'eks' || env.SECRETS_AWS_ENABLED === 'on';
+const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+const TARGETS = ['kubernetes', 'aws-secrets-manager', 'both'];
+function encryptionText(kind, target) {
+  const k8s = kind === 'eks' ? 'Kubernetes Secret on EKS: API data is envelope-encrypted at rest by EKS (AWS-owned KMS key)' : 'Kubernetes Secret on Minikube: stored base64-encoded in etcd, not encrypted at rest; choose AWS Secrets Manager for encryption';
+  const sm = 'AWS Secrets Manager: encrypted with KMS';
+  return target === 'kubernetes' ? k8s : target === 'aws-secrets-manager' ? sm : `${sm}; ${k8s}`;
+}
+function defaultCreateScript() {
+  const { exec } = require('./promoteStage');
+  const os = require('node:os');
+  const file = path.join(__dirname, '../../scripts/create-secret.sh');
+  return (args, input) => exec('bash', [file, ...args], { input, env: { PATH: `${os.homedir()}/.local/bin:/usr/local/bin:/usr/bin:/bin`, HOME: os.homedir(), ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}) }, timeout: 120000 });
+}
+async function createSecret(pool, user, id, body, given) {
+  const deps = withDefaults(given);
+  const a = await access(pool, user, id, deps.env);
+  if (a.code) return a;
+  if (a.role === 'member') return readOnly(a);
+  const name = String(body?.name || '');
+  if (!NAME_RE.test(name) || name.length > 63) return fail(400, 'Name must be lower-case letters, digits and dashes (at most 63)');
+  const target = TARGETS.includes(body?.target) ? body.target : 'kubernetes';
+  const values = body?.values && typeof body.values === 'object' && !Array.isArray(body.values) ? body.values : null;
+  const keys = values ? Object.keys(values) : [];
+  if (!keys.length || keys.length > 20) return fail(400, 'Give 1 to 20 keys');
+  if (keys.some(k => !ENV_KEY_RE.test(k))) return fail(400, 'Key names must be letters, digits, dot, dash or underscore (start with a letter or underscore)');
+  if (keys.some(k => typeof values[k] !== 'string' || !values[k].length || Buffer.byteLength(values[k]) > 8192)) return fail(400, 'Every value must be a non-empty string of at most 8 KiB');
+  const policy = inv.validatePolicy({ namespace: NS(a.projectId), name, rotationDays: body?.rotationDays, expiresAt: body?.expiresAt });
+  if (typeof policy === 'string') return fail(400, policy);
+  if (PROTECTED.has(a.projectId)) return fail(409, `Project ${a.projectId} is protected`);
+  const t = await locate(pool, a, deps);
+  if (target !== 'kubernetes' && !awsAvailable(t, deps.env)) return fail(409, 'AWS Secrets Manager is not enabled for this project (it is used for EKS projects, or when the server allows it)');
+  const listing = await readSecrets(pool, t, deps);
+  if (listing.status !== 'observed') return fail(503, listing.status === 'not_deployed' ? 'The project is not deployed yet, so its namespace does not exist' : 'Kubernetes unavailable; the secret was not created');
+  if (listing.secrets.some(x => x.name === name)) return fail(409, 'A secret with this name already exists in the project namespace');
+  const write = (args, opts) => { assertWrite(args, t.namespace); return deps.kubectl(t.context, args, opts); };
+  const labels = { 'managed-by': 'cloudsentinel', 'cloudsentinel.io/project-id': String(a.projectId), 'cloudsentinel.io/created-from': 'secrets-page' };
+  let versionId = null, awsSecretId = null;
+  if (target !== 'kubernetes') {
+    awsSecretId = `cloudsentinel/p-${a.projectId}/${name}`;
+    const profile = /^[A-Za-z0-9_-]{1,64}$/.test(deps.env.SECRETS_ROTATE_AWS_PROFILE || '') ? deps.env.SECRETS_ROTATE_AWS_PROFILE : 'cloudsentinel-dev';
+    const r = await (deps.createScript || defaultCreateScript())(['--secret-id', awsSecretId, '--profile', profile], JSON.stringify(values));
+    if (r.code !== 0) return fail(/already exists/.test(r.stderr || '') ? 409 : 502, `Secrets Manager: ${String(r.stderr || 'creation failed').replace(/[A-Za-z0-9+/=]{32,}/g, '[REDACTED]').trim().slice(0, 200)}`);
+    versionId = (String(r.stdout).match(/created:\s*\S+\s+([A-Za-z0-9-]{1,64})\s*$/m) || [])[1] || null;
+  }
+  if (target !== 'kubernetes' && t.kind === 'eks') {
+    // Pods read it through the External Secrets Operator (the cluster's ClusterSecretStore).
+    const es = { apiVersion: 'external-secrets.io/v1', kind: 'ExternalSecret', metadata: { name, namespace: t.namespace, labels },
+      spec: { refreshInterval: '1m', secretStoreRef: { kind: 'ClusterSecretStore', name: require('./eksManifests').STORE }, target: { name, creationPolicy: 'Owner' }, dataFrom: [{ extract: { key: awsSecretId } }] } };
+    await write(['create', '-f', '/dev/stdin', '-n', t.namespace], { input: JSON.stringify(es) });
+  }
+  if (target === 'kubernetes' || (target === 'both' && t.kind !== 'eks')) {
+    const secret = { apiVersion: 'v1', kind: 'Secret', type: 'Opaque', metadata: { name, namespace: t.namespace, labels }, data: Object.fromEntries(keys.map(k => [k, Buffer.from(values[k]).toString('base64')])) };
+    await write(['create', '-f', '/dev/stdin', '-n', t.namespace], { input: JSON.stringify(secret) });
+  }
+  let saved = null;
+  if (policy.rotationDays !== null || policy.expiresAt !== null) {
+    try {
+      await pool.query(`INSERT INTO secret_policies (project_id, namespace, secret_name, rotation_days, expires_at, updated_by) VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (project_id, namespace, secret_name) DO UPDATE SET rotation_days = EXCLUDED.rotation_days, expires_at = EXCLUDED.expires_at, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+        [a.projectId, t.namespace, name, policy.rotationDays, policy.expiresAt, user.id]);
+      saved = { rotationDays: policy.rotationDays, expiresAt: policy.expiresAt };
+    } catch (e) { if (!undefinedTable(e)) throw e; }
+  }
+  deps.log.logEvent?.({ event: 'secret_created', projectId: a.projectId, userId: user.id, detail: { namespace: t.namespace, secret: name, target, keys: keys.length, role: a.role } });
+  return { code: 201, body: { projectId: a.projectId, namespace: t.namespace, name, cluster: t.kind, target, keys: keys.length, versionId, awsSecretId,
+    encryption: encryptionText(t.kind, target), policy: saved, createdBy: user.email || `user:${user.id}`, role: a.role } };
+}
+
 // ---- members (FR-20.5) -----------------------------------------------------------------------------------------
 async function members(pool, user, id, given) {
   const deps = withDefaults(given);
@@ -404,5 +479,5 @@ async function expiryEmails({ pool, send, now = new Date(), warn = inv.warnDays(
   return sent;
 }
 
-module.exports = { access, permissions, list, setPolicy, setTypePolicy, injection, rotate, members, addMember, removeMember, accessibleProjects, expiryEmails,
+module.exports = { access, permissions, list, setPolicy, setTypePolicy, injection, rotate, createSecret, encryptionText, members, addMember, removeMember, accessibleProjects, expiryEmails,
   injectionFrom, effectivePolicy, assertWrite, KEY_NAMES_TEMPLATE, NOT_ROTATABLE, _defaultKubectl: defaultKubectl };

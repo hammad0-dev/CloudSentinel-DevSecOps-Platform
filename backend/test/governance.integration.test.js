@@ -56,7 +56,7 @@ test('PostgreSQL end-to-end governance: isolation, ingestion, API, reports and l
   for(const kind of ['security','compliance']){r=await call(`/export/${kind}?project=1`);assert.equal(r.status,200);assert.ok(r.headers.get('content-type').includes('application/pdf'));assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0,5).toString(),'%PDF-');}
   r=await call('/export/csv?source=SAST');const csv=await r.text();assert.ok(csv.includes('Fixture alpha'));assert.ok(!csv.includes('Fixture private'));
   // Empty authorized project has no findings and a genuine completed empty scan.
-  const empty=await(await call('/summary?project=3')).json();assert.equal(empty.total,0);assert.equal(empty.score.value,19);
+  const empty=await(await call('/summary?project=3')).json();assert.equal(empty.total,0);assert.equal(empty.score.value,100);assert.equal(empty.score.partialCoverage,true);
   // Absence in a later complete scan does not silently resolve an older finding.
   await db.query("INSERT INTO scan_history(id,project_id,scan_type,status,total_issues,completed_at) VALUES(5,1,'SAST','COMPLETED',0,'2026-01-07')");await call('/sync',{method:'POST'});assert.equal((await(await call(`/findings/${sast.id}`)).json()).finding.status,'RESOLVED');
   const beforeIac=(await(await call('/findings?source=IAC')).json()).findings[0];
