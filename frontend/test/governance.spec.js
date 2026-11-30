@@ -11,7 +11,7 @@ Object.assign(summary.compliance,{
 });
 Object.assign(summary.compliance.cis[0],{status:'PASS',supportStatus:'SUPPORTED_STATIC_CHECK',summary:'Check declared user',assessedAt:fixture.observed_at,projects:[{id:1,name:'TEST FIXTURE Alpha',status:'PASS'}]});
 Object.assign(summary.compliance.owasp[0],{bySeverity:{HIGH:26},projects:[{id:1,name:'TEST FIXTURE Alpha'}]});
-async function setup(page,{fail=false,delay=0}={}) {
+async function setup(page,{fail=false,delay=0,transformSummary=null}={}) {
  const seen=[];let failure=fail;
  await page.addInitScript(()=>localStorage.setItem('cloudsentinel_token','browser-fixture-only'));
  await page.route('**/api/**',async route=>{
@@ -21,7 +21,7 @@ async function setup(page,{fail=false,delay=0}={}) {
   if(p==='/api/projects')return json({projects:[{id:1,name:'TEST FIXTURE Alpha'},{id:3,name:'TEST FIXTURE Beta'}]});
   if(p.endsWith('/sync'))return json({sources:[],importedObservations:0});
   if(p.includes('/compliance/controls/'))return json({control:{id:'4.1',expectedEvidence:'Explicit DS0002 configuration result'},current:[{project_id:1,project_name:'TEST FIXTURE Alpha',status:'PASS',resources:[{resource:'Dockerfile',status:'PASS'}]}],history:[{id:1,project_name:'TEST FIXTURE Alpha',resource:'Dockerfile',status:'PASS',scan_id:'7',scanned_at:fixture.observed_at,evidence:{rule:'DS0002',sourceTimestamp:fixture.observed_at}}],total:1,page:1,pageSize:10});
-  if(p.endsWith('/summary')){if(delay)await new Promise(r=>setTimeout(r,delay));if(failure){failure=false;return route.fulfill({status:500,json:{error:'TEST FIXTURE database unavailable'}});}const view=structuredClone(summary);if(url.searchParams.get('owaspVersion')==='2025'){view.compliance.version='OWASP Top 10:2025';view.compliance.owasp[0].id='A05:2025';}return json(url.searchParams.get('project')==='3'?{...summary,total:0,bySeverity:[],priority:[],trend:[],byProject:[],bySource:[],score:{...summary.score,value:null}}:view);}
+  if(p.endsWith('/summary')){if(delay)await new Promise(r=>setTimeout(r,delay));if(failure){failure=false;return route.fulfill({status:500,json:{error:'TEST FIXTURE database unavailable'}});}const view=structuredClone(summary);if(url.searchParams.get('owaspVersion')==='2025'){view.compliance.version='OWASP Top 10:2025';view.compliance.owasp[0].id='A05:2025';}if(transformSummary)return json(transformSummary(view));return json(url.searchParams.get('project')==='3'?{...summary,total:0,bySeverity:[],priority:[],trend:[],byProject:[],bySource:[],score:{...summary.score,value:null}}:view);}
   if(p.includes('/export/'))return route.fulfill({contentType:p.endsWith('csv')?'text/csv':'application/pdf',headers:{'Content-Disposition':'attachment; filename="fixture.pdf"'},body:p.endsWith('csv')?'id,title\n1,Fixture':'%PDF-1.7\nTEST FIXTURE'});
   if(p.endsWith('/status'))return json({id:1,status:'RESOLVED'});
   if(p.endsWith('/findings/1'))return json({finding:fixture,observations:[{source:'SAST',scan_id:1,observed_at:fixture.observed_at,details_complete:true,evidence:{rule:'CWE-89'}}],history:[]});
@@ -83,4 +83,25 @@ test('missing assessments render Not Assessed rather than a manufactured percent
  await setup(page);await page.route('**/api/governance/summary?**',route=>{const view=structuredClone(summary);Object.assign(view.compliance.metrics,{PASS:0,FAIL:0,assessed:0,passRate:null,coverage:0,NOT_ASSESSED:12});Object.assign(view.compliance.owaspMetrics,{passRate:null});Object.assign(view.compliance.overall,{PASS:0,FAIL:0,assessed:0,passRate:null,coverage:0});return route.fulfill({json:view});});
  await page.goto('/compliance?project=1');await expect(page.getByText('Not assessed',{exact:true})).toHaveCount(1);
  await expect(page.getByText('Docker assessment pass rate',{exact:false})).toContainText('Failed controls: 0');
+});
+test('analytics without compliance data shows empty charts instead of crashing',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await setup(page,{transformSummary:view=>{delete view.compliance;return view;}});await page.goto('/analytics');
+ await expect(page.getByRole('heading',{name:'Severity distribution'})).toBeVisible();
+ await expect(page.getByText('could not be displayed')).toHaveCount(0);
+ const owasp=page.locator('section',{has:page.getByRole('heading',{name:'OWASP Top 10 distribution'})});
+ await expect(owasp.getByText('No observations available for this selection.')).toBeVisible();
+ const cis=page.locator('section',{has:page.getByRole('heading',{name:'CIS registered control assessments'})});
+ await expect(cis.getByText('No observations available for this selection.')).toBeVisible();
+ expect(errors).toEqual([]);
+});
+test('analytics survives a summary with every optional field missing',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await setup(page,{transformSummary:()=>({})});await page.goto('/analytics');
+ await expect(page.getByRole('heading',{name:'Severity distribution'})).toBeVisible();
+ await expect(page.getByText('Not reported',{exact:true})).toBeVisible();
+ await expect(page.getByText('Not assessed',{exact:true})).toBeVisible();
+ await expect(page.getByText('No unresolved findings in this selection.')).toBeVisible();
+ await expect(page.getByText('No stored scans available.')).toBeVisible();
+ expect(errors).toEqual([]);
 });

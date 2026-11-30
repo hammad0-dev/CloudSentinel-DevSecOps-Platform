@@ -5,6 +5,7 @@ import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useProjectSelection } from '../lib/projectSelection';
 import { ProjectSelector, ScoreInfo } from '../components/ui';
+import { normalizeGovernanceSummary } from '../utils/governanceSummary';
 import PageHeader from '../components/PageHeader';
 import SeverityBadge from '../components/SeverityBadge';
 import ComplianceOverview from '../components/ComplianceOverview';
@@ -42,7 +43,7 @@ export default function GovernanceDashboard() {
    try {
     if(!initialized.current){const response=await api.post('/governance/sync',{}, {signal:controller.signal});if(live){setSyncInfo(response.data);initialized.current=true;}}
     const [p,s,l]=await Promise.all([api.get('/projects',{signal:controller.signal}),api.get(`/governance/summary?${query}`,{signal:controller.signal}),api.get(`/governance/findings?${query}`,{signal:controller.signal})]);
-    if(live){setProjects(p.data.projects||[]);setSummary(s.data);setListing(l.data);}
+    if(live){setProjects(p.data.projects||[]);setSummary(normalizeGovernanceSummary(s.data));setListing(l.data);}
    }catch(e){if(live&&!controller.signal.aborted){setError(e.response?.data?.error||'Unable to load governance records.');setSummary(null);setListing(null);}}
    finally{if(live)setLoading(false);}
   }load();return()=>{live=false;controller.abort();};
@@ -75,13 +76,13 @@ export default function GovernanceDashboard() {
  {error&&<div role="alert" className="card p-4 text-[var(--bad-text)]">{error} <button onClick={refresh} className="secondary-btn">Retry</button></div>}
  {loading&&<p role="status" className="card p-6">Loading stored assessments…</p>}
  {!loading&&summary&&<>
- <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">{[{name:'Total',value:summary.total},...summary.bySeverity,{name:'Security score',value:summary.score.value===null?'Not assessed':`${summary.score.value}/100`,info:true}].map(x=><div key={x.name} className="card p-4"><p className="text-sm text-[var(--text-secondary)]">{x.name}</p><p className="text-2xl font-bold">{x.value}</p>{x.info?<ScoreInfo score={summary.score}/>:null}</div>)}</div>
+ <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">{[{name:'Total',value:summary.total??'Not reported'},...summary.bySeverity,{name:'Security score',value:summary.score.value===null?'Not assessed':`${summary.score.value}/100`,info:true}].map(x=><div key={x.name} className="card p-4"><p className="text-sm text-[var(--text-secondary)]">{x.name}</p><p className="text-2xl font-bold">{x.value}</p>{x.info?<ScoreInfo score={summary.score}/>:null}</div>)}</div>
  <div className="card p-4 space-y-2"><p>Assessment coverage: {summary.score.assessedSlots}/{summary.score.totalSlots} project/scanner slots with complete stored details.</p><details><summary className="cursor-pointer">Scoring method and limitations</summary><p className="text-sm mt-2">{summary.score.methodology}</p></details>
  <p className="text-xs text-[var(--text-secondary)]">Kubernetes audits are unavailable here because stored records lack project ownership. Earlier dependency/IaC detail may have been replaced by upstream scans. Refresh imports stored records only.</p>
  {syncInfo?.sources.filter(s=>s.state==='UNAVAILABLE').map(s=><p className="text-sm" key={s.source}>{s.source}: {s.reason}</p>)}</div>
  {(isReports||isFindings)&&<section className="card p-4 space-y-3"><h2 className="font-semibold">Security & Compliance Reports</h2><p>Exports include every matching finding, across all pages, with the filters above. PDFs include coverage, limitations, evidence links and remediation.</p><div className="flex gap-2 flex-wrap">{['security','compliance','csv','compliance-csv'].map(kind=><button className="primary-btn" disabled={!!exporting} key={kind} onClick={()=>download(kind)}>{exporting===kind?'Generating…':kind==='csv'?'Download findings CSV':kind==='compliance-csv'?'Download compliance CSV':`Download ${kind} PDF`}</button>)}</div></section>}
  {!isReports&&!isFindings&&!isCompliance&&<>
- <div className="grid lg:grid-cols-2 gap-4"><Chart title="Severity distribution" data={summary.bySeverity} type="pie"/><Chart title="Findings by project" data={summary.byProject}/><Chart title="Findings by scanning module" data={summary.bySource}/><Chart title="Finding lifecycle (current status)" data={summary.byStatus} type="pie"/><Chart title={summary.trendLabel} data={summary.trend} type="line" label="day"/><Chart title={`${summary.compliance.version} distribution`} data={summary.compliance.owasp.map(c=>({name:c.id,value:c.findings}))}/><Chart title="CIS registered control assessments" data={Object.entries(summary.compliance.cisSummary).map(([name,value])=>({name,value}))}/></div>
+ <div className="grid lg:grid-cols-2 gap-4"><Chart title="Severity distribution" data={summary.bySeverity} type="pie"/><Chart title="Findings by project" data={summary.byProject}/><Chart title="Findings by scanning module" data={summary.bySource}/><Chart title="Finding lifecycle (current status)" data={summary.byStatus} type="pie"/><Chart title={summary.trendLabel} data={summary.trend} type="line" label="day"/><Chart title={`${summary.compliance.version} distribution`} data={summary.compliance.owasp.map(c=>({name:c.id,value:Number(c.findings)||0}))}/><Chart title="CIS registered control assessments" data={Object.entries(summary.compliance.cisSummary).map(([name,value])=>({name,value:Number(value)||0}))}/></div>
  <section className="card p-4"><h2 className="font-semibold mb-3">Highest priority unresolved issues</h2>{!summary.priority.length?<p>No unresolved findings in this selection.</p>:summary.priority.map(f=><button className="block text-left py-2 hover:underline" onClick={()=>inspect(f.id)} key={f.id}><SeverityBadge severity={f.severity}/> {f.title} — {f.project_name}</button>)}</section>
  <section className="card p-4 overflow-auto"><h2 className="font-semibold mb-3">Latest stored scans per project and source</h2>{!summary.recentScans.length?<p>No stored scans available.</p>:<table className="gh-table"><thead><tr><th>Project</th><th>Source / Scan ID</th><th>Observed</th><th>Result</th><th>Detail coverage</th></tr></thead><tbody>{summary.recentScans.map(s=><tr key={s.id}><td>{s.project_name}</td><td>{s.source} #{s.scan_id}</td><td>{date(s.scanned_at)}</td><td>{s.source_status}</td><td>{s.details_complete?'Verified':'Incomplete / unavailable history'}</td></tr>)}</tbody></table>}</section>
  </>}
