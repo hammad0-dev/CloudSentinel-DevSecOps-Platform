@@ -79,6 +79,34 @@ the static site is planned and checked only (not applied), so it adds nothing.
 Pins: `k8s/eks/versions.env`. Verification plan (placeholder email, never applied): 82 to add, all tagged, sha256
 `76b49e65e0d7fecb61b8478c7415e4aebafcc4c6bc48888943bbf5c5127321e2`.
 
+## Trivy gate (automatic shared-environment creation, 2026-11-30)
+
+The automatic creation (`backend/services/autoDeploy/sharedEnv.js`, step "checks") runs, after `terraform init`:
+
+```
+trivy config --quiet --severity HIGH,CRITICAL --skip-dirs '.terraform/modules/*/examples' --exit-code 1 .
+```
+
+Any HIGH or CRITICAL finding stops the creation before the apply. Result on 2026-11-30 (trivy 0.52.2, modules of
+`main.tf` freshly installed): exit 0.
+
+| Finding | Where | Decision |
+|---|---|---|
+| KSV014 (HIGH) x2 | `.terraform/modules/eks/examples/{eks-auto-mode/deployment.yaml,karpenter/inflate.yaml}` | **excluded**: example manifests shipped inside the downloaded module, never applied. Only `examples/` directories are skipped; skipping all of `.terraform/` would also hide findings on our own module calls (see the two rows below) |
+| AVD-AWS-0057 (HIGH): `logs:CreateLogStream` on `…:log-stream:*` | `security.tf`, CloudTrail-to-logs role | **fixed**: the role may create and write exactly the streams CloudTrail uses, `<account>_CloudTrail_<region>`, one ARN per region (`data.aws_regions`, all regions, because the trail is multi-region). A region AWS adds later is covered after the next apply |
+| AVD-AWS-0057 (HIGH): `kms:GenerateDataKey*` | same role | **fixed**: exact actions `kms:GenerateDataKey`, `kms:Decrypt` |
+| AVD-AWS-0040 (CRITICAL): public EKS API endpoint | our `module "eks"` call (`main.tf`) | **reviewed exception** `#trivy:ignore:AVD-AWS-0040` on that module block only: the backend and kubectl run on the operator's machine outside the VPC, so the endpoint must be public. It is limited to `api_public_cidrs` (a /32; the variable refuses `0.0.0.0/0`) and AVD-AWS-0041 (endpoint open to every address) stays enforced |
+| AVD-AWS-0104 (CRITICAL): node security group egress to the internet | our `module "eks"` call (`main.tf`) | **reviewed exception** `#trivy:ignore:AVD-AWS-0104` on that module block only: nodes pull images (ECR, quay.io, ghcr.io, registry.k8s.io) and call AWS APIs through the single NAT gateway; there are no VPC endpoints (about USD 0.01 per hour each per AZ). Inbound stays closed |
+
+The two CRITICAL findings did not appear in the earlier evidence runs because Trivy could not resolve the modules then
+(a stale `.terraform`). They would have stopped the automatic creation as well. No `.trivyignore` file is used; the
+ignores sit next to the code they cover, and the test `backend/test/shared-env-safety.test.js` fails if any other
+ignore is added.
+
+Also renamed for the plan policy (names must contain `cloudsentinel`): the CloudTrail inline policy
+`write-cloudtrail-log-group` is now `cloudsentinel-write-cloudtrail-log-group`. On an environment that still has the
+old name this is a replace (delete + create), which the automatic flow refuses; apply it by hand once.
+
 ## To say "go"
 
 1. In the WSL shell that runs Terraform: `export TF_VAR_alert_email=<your address>` (do not paste it into chat).

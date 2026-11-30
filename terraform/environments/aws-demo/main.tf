@@ -78,6 +78,14 @@ module "vpc" {
 }
 
 # ---- EKS --------------------------------------------------------------------------------------------------------
+# Reviewed Trivy exceptions for THIS module call only (docs/eks-cost-gate.md, "Trivy gate"):
+# - AVD-AWS-0040 (public API endpoint): the CloudSentinel backend and kubectl run on the operator's machine outside
+#   the VPC, so the endpoint must be public. It is limited to api_public_cidrs (a /32; the variable refuses
+#   0.0.0.0/0), and AVD-AWS-0041 (endpoint open to every address) stays enforced.
+# - AVD-AWS-0104 (node egress to the internet): nodes pull images (ECR, quay.io, ghcr.io, registry.k8s.io) and call
+#   AWS APIs through the single NAT gateway; there are no VPC endpoints (cost). Inbound stays closed.
+#trivy:ignore:AVD-AWS-0040
+#trivy:ignore:AVD-AWS-0104
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
   version = "21.29.0"

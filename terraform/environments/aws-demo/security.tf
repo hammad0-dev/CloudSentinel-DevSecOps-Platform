@@ -212,15 +212,23 @@ data "aws_iam_policy_document" "trail_assume" {
   }
 }
 
+# CloudTrail writes one log stream per region, named <account>_CloudTrail_<region>. The trail is multi-region, so the
+# role may create and write exactly those streams (one ARN per region, no wildcard). A region that AWS adds later is
+# covered after the next apply.
+data "aws_regions" "all" {
+  all_regions = true
+}
+
 data "aws_iam_policy_document" "trail_logs" {
   statement {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["${aws_cloudwatch_log_group.trail.arn}:log-stream:*"]
+    resources = [for r in sort(tolist(data.aws_regions.all.names)) : "${aws_cloudwatch_log_group.trail.arn}:log-stream:${local.account}_CloudTrail_${r}"]
   }
   # The log group is encrypted with the security key; CloudTrail's delivery session (this role) needs the key too.
   # Without it every delivery was denied kms:GenerateDataKey and tripped the unauthorized-API-call alarm.
+  # Exact actions (no GenerateDataKey* wildcard): delivery only generates data keys and decrypts.
   statement {
-    actions   = ["kms:GenerateDataKey*", "kms:Decrypt"]
+    actions   = ["kms:GenerateDataKey", "kms:Decrypt"]
     resources = [aws_kms_key.security.arn]
   }
 }
@@ -231,7 +239,7 @@ resource "aws_iam_role" "trail_logs" {
 }
 
 resource "aws_iam_role_policy" "trail_logs" {
-  name   = "write-cloudtrail-log-group"
+  name   = "cloudsentinel-write-cloudtrail-log-group" # must contain "cloudsentinel" (shared plan policy)
   role   = aws_iam_role.trail_logs.id
   policy = data.aws_iam_policy_document.trail_logs.json
 }
