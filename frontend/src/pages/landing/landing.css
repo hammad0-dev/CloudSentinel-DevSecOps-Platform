@@ -12,6 +12,7 @@
   --lp-muted: #a3a3a3;
   --lp-accent: #14b8a6;
   --lp-accent-hover: #0d9488;
+  --lp-ok: #22c55e; /* passed / success: never the teal accent */
   --lp-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   font-family: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
@@ -62,6 +63,7 @@
 
 .lp .lp-muted { color: var(--lp-muted); }
 .lp .lp-accent { color: var(--lp-accent); }
+.lp .lp-ok { color: var(--lp-ok); }
 
 /* ---- Interactive states (skill B9). Colors and opacity 300ms, movement 500ms, base curve. ---- */
 .lp .lp-btn {

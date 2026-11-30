@@ -16,7 +16,7 @@ const DONE = STAGES.length;
 const STATIC_STEP = 4; // reduced motion: DAST running, everything before it passed
 
 function StatusIcon({ state }) {
-  if (state === "passed") return <CheckCircle size={20} weight="fill" className="lp-accent shrink-0" />;
+  if (state === "passed") return <CheckCircle size={20} weight="fill" className="lp-ok shrink-0" />;
   if (state === "running") return <CircleNotch size={20} weight="bold" className="lp-spin shrink-0 text-white" />;
   return <Circle size={20} className="shrink-0 text-[#4a4a4a]" />;
 }
@@ -68,7 +68,7 @@ export default function PipelineMock() {
 
         <div className="mb-4 h-1 overflow-hidden rounded-full bg-[#272727]">
           <div
-            className="h-full origin-left rounded-full bg-[#14b8a6] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            className="h-full origin-left rounded-full bg-[var(--lp-ok)] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
             style={{ transform: `scaleX(${passed / DONE})` }}
           />
         </div>
@@ -84,7 +84,7 @@ export default function PipelineMock() {
                     <p className={`title-4 ${st === "waiting" ? "lp-muted" : "text-white"}`}>{s.name}</p>
                     <p className="caption-5 truncate lp-muted">{s.tool}</p>
                   </div>
-                  <span className={`caption-3 ${st === "passed" ? "lp-accent" : st === "running" ? "text-white" : "text-[#6b6b6b]"}`}>
+                  <span className={`caption-3 ${st === "passed" ? "lp-ok" : st === "running" ? "text-white" : "text-[#6b6b6b]"}`}>
                     {LABEL[st]}
                   </span>
                 </li>
@@ -97,7 +97,7 @@ export default function PipelineMock() {
             <ul className="mt-3 flex flex-col gap-3">
               {STAGES.map((s, i) => (
                 <li key={s.gate} className={`flex items-start gap-2 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${i < step ? "opacity-100" : "opacity-40"}`}>
-                  <CheckCircle size={16} weight={i < step ? "fill" : "regular"} className={`mt-0.5 shrink-0 ${i < step ? "lp-accent" : "text-[#6b6b6b]"}`} />
+                  <CheckCircle size={16} weight={i < step ? "fill" : "regular"} className={`mt-0.5 shrink-0 ${i < step ? "lp-ok" : "text-[#6b6b6b]"}`} />
                   <span className="body-6">{s.gate}</span>
                 </li>
               ))}
