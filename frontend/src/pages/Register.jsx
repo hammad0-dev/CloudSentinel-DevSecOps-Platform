@@ -57,12 +57,12 @@ export default function Register() {
             <h2 className="text-4xl font-bold leading-none">Create Account</h2>
             <p className="text-sm text-[var(--text-secondary)] mb-4">Get started with your free 14-day trial.</p>
 
-            <label className="text-xs text-[var(--text-secondary)]">Full Name</label>
-            <div className="relative"><User size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" /><input className="input input-with-icon-left w-full" placeholder="John Doe" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></div>
-            <label className="text-xs text-[var(--text-secondary)]">Email Address</label>
-            <div className="relative"><Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" /><input className="input input-with-icon-left w-full" placeholder="name@gmail.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-            <label className="text-xs text-[var(--text-secondary)]">Password</label>
-            <div className="relative"><Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" /><input type={showPassword ? "text" : "password"} className="input input-with-icon-both w-full" placeholder="••••••••" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /><button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" onClick={() => setShowPassword((v) => !v)}>{showPassword ? <EyeOff size={15} /> : <Eye size={15} />}</button></div>
+            <label htmlFor="register-name" className="text-xs text-[var(--text-secondary)]">Full Name</label>
+            <div className="relative"><User size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" /><input id="register-name" name="name" autoComplete="name" className="input input-with-icon-left w-full" placeholder="John Doe" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></div>
+            <label htmlFor="register-email" className="text-xs text-[var(--text-secondary)]">Email Address</label>
+            <div className="relative"><Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" /><input id="register-email" name="email" type="email" autoComplete="email" className="input input-with-icon-left w-full" placeholder="name@gmail.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+            <label htmlFor="register-password" className="text-xs text-[var(--text-secondary)]">Password</label>
+            <div className="relative"><Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" /><input id="register-password" name="new-password" autoComplete="new-password" type={showPassword ? "text" : "password"} className="input input-with-icon-both w-full" placeholder="••••••••" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /><button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" onClick={() => setShowPassword((v) => !v)}>{showPassword ? <EyeOff size={15} /> : <Eye size={15} />}</button></div>
             <div className="grid grid-cols-5 gap-1">
               {passwordRuleStatus.map((r) => (
                 <div key={r.id} className={`h-1.5 rounded ${r.met ? "bg-[var(--accent-green)]" : "bg-[var(--bg-tertiary)]"}`} />
@@ -79,8 +79,8 @@ export default function Register() {
                 </li>
               ))}
             </ul>
-            <label className="text-xs text-[var(--text-secondary)]">Confirm Password</label>
-            <div className="relative"><input type={showConfirm ? "text" : "password"} className="input w-full pr-10" placeholder="••••••••" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} /><button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" onClick={() => setShowConfirm((v) => !v)}>{showConfirm ? <EyeOff size={15} /> : <Eye size={15} />}</button></div>
+            <label htmlFor="register-confirm" className="text-xs text-[var(--text-secondary)]">Confirm Password</label>
+            <div className="relative"><input id="register-confirm" name="confirm-password" autoComplete="new-password" type={showConfirm ? "text" : "password"} className="input w-full pr-10" placeholder="••••••••" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} /><button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" onClick={() => setShowConfirm((v) => !v)}>{showConfirm ? <EyeOff size={15} /> : <Eye size={15} />}</button></div>
             {form.confirm && form.password !== form.confirm ? <p className="text-[var(--accent-red)] text-xs">Passwords do not match</p> : null}
 
             <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mt-1">
