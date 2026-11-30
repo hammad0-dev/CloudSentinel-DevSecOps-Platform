@@ -186,7 +186,7 @@ export default function SASTResults({ projectId } = {}) {
       <KpiGrid>
         <Kpi label="Total findings" value={loading ? null : data.summary.total ?? data.vulnerabilities.length} />
         <Kpi label="Critical" value={loading ? null : data.summary.critical || 0} tone={data.summary.critical ? "critical" : undefined} />
-        <Kpi label="High" value={loading ? null : data.summary.major || 0} tone={data.summary.major ? "warn" : undefined} />
+        <Kpi label="High" value={loading ? null : data.summary.major || 0} tone={data.summary.major ? "high" : undefined} />
         <Kpi label="Medium / low" value={loading ? null : data.summary.minor || 0} />
         <Kpi label="Engine" value={sastEngineLabel(data.engine)} />
         <Kpi label="Last scan" value={localTime(data.lastScan) || (data.lastScanStatus === "RUNNING" ? "Running" : "Not scanned")} hint={data.lastScanStatus && data.lastScanStatus !== "COMPLETED" ? `Status: ${data.lastScanStatus}` : null} />

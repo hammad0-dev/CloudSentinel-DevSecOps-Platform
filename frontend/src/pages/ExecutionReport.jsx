@@ -78,8 +78,8 @@ export default function ExecutionReport() {
       <Kpi label="Status" value={<StatusPill tone={run.tone}>{run.label}</StatusPill>} hint={execution.triggered_by || null} />
       <Kpi label="Duration" value={execution.completed_at ? formatDuration(timing.durationMs) : "In progress"} hint={execution.started_at ? `Started ${new Date(execution.started_at).toLocaleString()}` : null} />
       <Kpi label="Detailed findings" value={getDetailedFindingCount(merged)} hint={`SAST summary: ${getSastSummaryCount(merged)}`} />
-      <Kpi label="Critical" value={Number(counts.bySeverity?.CRITICAL || 0)} tone={counts.bySeverity?.CRITICAL ? "bad" : undefined} />
-      <Kpi label="High" value={Number(counts.bySeverity?.HIGH || 0)} tone={counts.bySeverity?.HIGH ? "warn" : undefined} />
+      <Kpi label="Critical" value={Number(counts.bySeverity?.CRITICAL || 0)} tone={counts.bySeverity?.CRITICAL ? "critical" : undefined} />
+      <Kpi label="High" value={Number(counts.bySeverity?.HIGH || 0)} tone={counts.bySeverity?.HIGH ? "high" : undefined} />
       <Kpi label="Commit" value={source.commit ? <span className="mono text-base" title={source.commit}>{shortCommit(source.commit)}</span> : null} hint={source.branch || source.note || null} />
     </KpiGrid>
     <Card title="Pipeline stages" subtitle="Status and duration as recorded for this run">

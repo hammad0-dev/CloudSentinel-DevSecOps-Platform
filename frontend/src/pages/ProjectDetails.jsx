@@ -19,7 +19,7 @@ export function ProjectOverview({ project, row, scans, pipelines }) {
     <KpiGrid>
       <Kpi label="Latest run" value={run ? <StatusPill tone={s.tone}>{s.label}</StatusPill> : null} hint={run ? `#${run.id} · ${ago(run.started_at)}` : "No runs yet"} to={run ? `/projects/${project.id}/executions/${run.id}/report` : undefined} />
       <Kpi label="Open findings" value={f ? f.total : null} tone={f?.CRITICAL ? "bad" : f?.total ? "warn" : undefined} to={`/findings?project=${project.id}&status=OPEN`} />
-      <Kpi label="Critical" value={f ? f.CRITICAL : null} tone={f?.CRITICAL ? "bad" : undefined} />
+      <Kpi label="Critical" value={f ? f.CRITICAL : null} tone={f?.CRITICAL ? "critical" : undefined} />
       <Kpi label="Deployment" value={row ? <StatusPill tone={row.deploy.tone}>{row.deploy.label}</StatusPill> : null} hint={row ? <LiveUrl view={row.deploy} /> : null} />
       <Kpi label="Scans recorded" value={scans.length} hint="Last 20" />
       <Kpi label="Registered" value={project.created_at ? new Date(project.created_at).toLocaleDateString() : null} />
