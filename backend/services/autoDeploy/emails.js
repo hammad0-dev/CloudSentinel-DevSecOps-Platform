@@ -3,15 +3,29 @@
 // only whitelisted fields (project name, architecture, stage names, times, links); the mailer still redacts them.
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// "2026-11-29 01:00 UTC (06:00 Asia/Karachi)"
-function when(value) {
+const DEFAULT_TZ = 'Asia/Karachi';
+// "2026-11-29 01:00 UTC (06:00 Asia/Karachi)"; tz is the recipient's IANA timezone (users.timezone), default Asia/Karachi.
+function when(value, tz = DEFAULT_TZ) {
   const d = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(d.getTime())) return 'unknown time';
   const utc = d.toISOString().slice(0, 16).replace('T', ' ');
-  const pk = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d)
-    .reduce((o, p) => ({ ...o, [p.type]: p.value }), {});
-  const pkText = `${pk.year}-${pk.month}-${pk.day} ${pk.hour}:${pk.minute}`;
-  return `${utc} UTC (${pkText.slice(0, 10) === utc.slice(0, 10) ? pkText.slice(11) : pkText} Asia/Karachi)`;
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d);
+  } catch {
+    return when(d, DEFAULT_TZ);
+  }
+  const p = parts.reduce((o, x) => ({ ...o, [x.type]: x.value }), {});
+  const local = `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+  return `${utc} UTC (${local.slice(0, 10) === utc.slice(0, 10) ? local.slice(11) : local} ${tz})`;
+}
+// Rewrites the default-timezone times that when() put into a rendered email for the recipient's timezone. Templates
+// stay timezone-free; the owner's timezone is applied once, when the email is addressed (service.notifyOwner).
+const STAMP = /(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC \([^()]* Asia\/Karachi\)/g;
+function localizeTimes(value, tz) {
+  if (typeof value !== 'string' || !tz || tz === DEFAULT_TZ) return value;
+  try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); } catch { return value; }
+  return value.replace(STAMP, (_, utc) => when(new Date(`${utc.replace(' ', 'T')}:00Z`), tz));
 }
 const usd = n => (Number.isFinite(Number(n)) ? `USD ${Number(n).toFixed(3)} per hour` : 'unknown');
 
@@ -131,4 +145,4 @@ const templates = {
   ]),
 };
 
-module.exports = { templates, when, esc, outcomeOf };
+module.exports = { templates, when, localizeTimes, esc, outcomeOf };
