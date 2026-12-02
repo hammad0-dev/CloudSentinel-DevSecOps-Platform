@@ -122,6 +122,29 @@ test('account settings against PostgreSQL: migration 032, profile, notifications
       assert.equal(r.status, 429, 'blocked even with the right password until the window passes');
     });
 
+    await t.test('register: the server refuses a password that breaks the rules', async () => {
+      r = await post('/register', { fullName: 'Weak Pass', email: 'weak.pass@example.test', password: 'weakpass' });
+      assert.equal(r.status, 400);
+      const body = await r.json();
+      assert.equal(body.field, 'password');
+      assert.deepEqual(body.problems, ['One uppercase letter (A-Z)', 'One number (0-9)', 'One special character']);
+      assert.equal((await db.query("SELECT count(*)::int AS n FROM users WHERE email = 'weak.pass@example.test'")).rows[0].n, 0, 'no account was created');
+    });
+
+    await t.test('reset password: weak passwords are refused and the token stays usable; a strong one works', async () => {
+      const id = (await db.query("SELECT id FROM users WHERE email = 'ayesha.account@example.test'")).rows[0].id;
+      await db.query("INSERT INTO password_resets (user_id, token, expires_at) VALUES ($1, 'fixture-reset-token', NOW() + interval '1 hour')", [id]);
+      r = await post('/reset-password', { token: 'fixture-reset-token', password: 'short1' });
+      assert.equal(r.status, 400);
+      assert.ok((await r.json()).problems.includes('At least 8 characters'));
+      assert.equal((await db.query("SELECT used FROM password_resets WHERE token = 'fixture-reset-token'")).rows[0].used, false);
+      r = await post('/reset-password', { token: 'fixture-reset-token', password: 'Reset#Pass3' });
+      assert.equal(r.status, 200);
+      assert.equal((await post('/login', { email: 'ayesha.account@example.test', password: 'Next#Pass2' })).status, 401);
+      assert.equal((await post('/login', { email: 'ayesha.account@example.test', password: 'Reset#Pass3' })).status, 200);
+      assert.equal((await post('/reset-password', { token: 'fixture-reset-token', password: 'Again#Pass4' })).status, 400, 'a token works once');
+    });
+
     await t.test('change password: a Google account without a password is told to use Forgot password', async () => {
       const jwt = require('jsonwebtoken');
       const googleToken = jwt.sign({ id: 900, email: 'legacy.google@example.test' }, process.env.JWT_SECRET);

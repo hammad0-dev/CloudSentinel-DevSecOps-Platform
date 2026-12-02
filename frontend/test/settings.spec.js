@@ -145,3 +145,38 @@ test('mobile: settings fit 390px and the tabs stay reachable', async ({ page }) 
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   }
 });
+
+test('reset password: the same checklist; the button waits for a valid matching password; server problems are shown', async ({ page }) => {
+  const sent = [];
+  await page.route('**/api/auth/reset-password', (route) => {
+    sent.push(JSON.parse(route.request().postData()));
+    return sent.length === 1
+      ? route.fulfill({ status: 400, json: { error: 'The password does not meet the requirements', problems: ['At most 72 bytes'] } })
+      : route.fulfill({ json: { success: true } });
+  });
+  await page.goto('/reset-password?token=fixture-token');
+  const submit = page.getByRole('button', { name: 'Reset password' });
+  await expect(page.getByRole('list', { name: 'Password requirements' }).getByRole('listitem')).toHaveCount(5);
+  await page.getByLabel('New password', { exact: true }).fill('weak');
+  await expect(page.getByRole('list', { name: 'Password requirements' })).toContainText('One uppercase letter (A–Z) (not met)');
+  await expect(submit).toBeDisabled();
+  await page.getByLabel('New password', { exact: true }).fill('Reset#Pass3');
+  await page.getByLabel('Confirm password', { exact: true }).fill('Reset#Pass4');
+  await expect(page.getByText('Passwords do not match')).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await page.getByLabel('Confirm password', { exact: true }).fill('Reset#Pass3');
+  await submit.click();
+  await expect(page.getByRole('alert')).toContainText('At most 72 bytes');
+  await submit.click();
+  await expect(page.getByText('Password reset successful.')).toBeVisible();
+  expect(sent.at(-1)).toEqual({ token: 'fixture-token', password: 'Reset#Pass3' });
+});
+
+test('reset password: a link without a token says so and cannot submit', async ({ page }) => {
+  await page.goto('/reset-password');
+  await expect(page.getByRole('alert')).toContainText('missing its token');
+  await page.getByLabel('New password', { exact: true }).fill('Reset#Pass3');
+  await page.getByLabel('Confirm password', { exact: true }).fill('Reset#Pass3');
+  await expect(page.getByRole('button', { name: 'Reset password' })).toBeDisabled();
+});
+

@@ -127,6 +127,10 @@ router.post("/register", async (req, res) => {
     if (!fullName || !email || !password) {
       return res.status(400).json({ error: "All fields are required" });
     }
+    const problems = passwordProblems(password);
+    if (problems.length) {
+      return res.status(400).json({ error: "The password does not meet the requirements", field: "password", problems });
+    }
 
     const exists = await pool.query("SELECT id FROM users WHERE email = $1", [email]);
     if (exists.rows.length) {
@@ -332,7 +336,10 @@ router.post("/reset-password", async (req, res) => {
   try {
     const { token, password } = req.body;
     if (!token || !password) return res.status(400).json({ error: "Token and password are required" });
-    if (password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
+    const problems = passwordProblems(password);
+    if (problems.length) {
+      return res.status(400).json({ error: "The password does not meet the requirements", field: "password", problems });
+    }
 
     const resetRes = await pool.query(
       "SELECT id, user_id FROM password_resets WHERE token = $1 AND used = false AND expires_at > NOW() ORDER BY created_at DESC LIMIT 1",
