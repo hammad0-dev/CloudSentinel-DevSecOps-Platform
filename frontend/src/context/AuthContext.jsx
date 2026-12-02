@@ -35,6 +35,8 @@ export function AuthProvider({ children }) {
         localStorage.removeItem("cloudsentinel_token");
         setUser(null);
       },
+      // After a profile save: the sidebar and every page read the new name and settings.
+      updateUser: (nextUser) => setUser((current) => ({ ...(current || {}), ...nextUser })),
     }),
     [user, loading]
   );

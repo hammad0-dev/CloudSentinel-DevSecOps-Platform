@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import api from "../utils/api";
 import { GMAIL_ONLY_MESSAGE, isGmailAddress } from "../utils/emailAllowedDomain";
 import { PRIVACY_URL, TERMS_URL } from "./landing/links";
+import { PASSWORD_RULES } from "../utils/passwordRules";
 
 // Same rule as the landing footer: a legal link without a page is shown disabled, never as a dead link.
 function LegalLink({ href, children }) {
@@ -12,13 +13,6 @@ function LegalLink({ href, children }) {
   return <span className="text-[var(--text-disabled)] cursor-not-allowed" aria-disabled="true" title="Coming soon">{children} (coming soon)</span>;
 }
 
-const PASSWORD_RULES = [
-  { id: "len", label: "At least 8 characters", test: (p) => p.length >= 8 },
-  { id: "lower", label: "One lowercase letter (a–z)", test: (p) => /[a-z]/.test(p) },
-  { id: "upper", label: "One uppercase letter (A–Z)", test: (p) => /[A-Z]/.test(p) },
-  { id: "num", label: "One number (0–9)", test: (p) => /[0-9]/.test(p) },
-  { id: "special", label: "One special character", test: (p) => /[^a-zA-Z0-9]/.test(p) },
-];
 
 export default function Register() {
   const navigate = useNavigate();
