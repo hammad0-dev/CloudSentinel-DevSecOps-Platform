@@ -282,3 +282,16 @@ test('summary counts by severity, STRIDE category and status', async () => {
   assert.equal(m.summary.byStride.S, m.threats.filter(t => t.stride.includes('S')).length);
   assert.ok(m.formula && m.method);
 });
+
+// Pipeline report (Module 12 timeline): the Threat model row is first, and only for runs that have a model.
+test('execution report: Threat model stage row first; runs without a model are unchanged', () => {
+  const R = require('../services/executionReport');
+  const exec = { status: 'COMPLETED', stages_completed: 'SAST, Dependency, IaC' };
+  const without = R.stages(exec, {});
+  assert.ok(!without.some(s => s.stage === 'Threat model'));
+  const withTm = R.stages(exec, { threatModel: { id: 3, status: 'COMPLETED', threat_count: 12, created_at: '2026-12-03T10:00:00Z', summary_json: { durationMs: 1800, bySeverity: { CRITICAL: 1 } } } });
+  assert.equal(withTm[0].stage, 'Threat model'); assert.equal(withTm[0].result, 'COMPLETED'); assert.equal(withTm[0].threats, 12); assert.equal(withTm[0].durationMs, 1800);
+  assert.deepEqual(withTm.slice(1).map(s => s.stage), without.map(s => s.stage));
+  const skipped = R.stages(exec, { threatModel: { id: 4, status: 'SKIPPED', error: 'Threat model skipped: git clone failed' } });
+  assert.equal(skipped[0].result, 'SKIPPED'); assert.match(skipped[0].reason, /clone failed/);
+});

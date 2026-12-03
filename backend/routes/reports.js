@@ -27,6 +27,9 @@ router.get("/projects/:projectId/executions/:executionId", auth, async (req, res
     try {activeResult=(await q('SELECT status,duration_ms,result,created_at FROM active_dast_executions WHERE project_id=$1 AND pipeline_execution_id=$2')).rows[0]||null;}
     catch (_) {activeUnavailable=true;}
     scans.activeDast=activeResult;
+    // Module 3: the run's threat model (absent before migration 033 or for runs without one: no key, report ID unchanged).
+    const threatModel=await require("../services/threatModel/store").forExecution(pool,projectId,executionId).catch(()=>null);
+    if(threatModel)scans.threatModel=threatModel;
     const detail = async (scan, table, idColumn, columns) => scan ? (await pool.query(`SELECT ${columns} FROM ${table} WHERE project_id=$1 AND ${idColumn}=$2`, [projectId, scan.id])).rows : [];
     const [sastFindings, dependencyFindings, iacFindings, imageFindings, dastFindings] = await Promise.all([
       detail(scans.sast,"scan_results","scan_history_id","rule,severity,issue_type,hotspot_review,message,file_path,line_number,status"), detail(scans.dependency,"sbom_components","scan_id","pkg_name,pkg_version,cve_id,severity,cvss_score,fixed_version,description"), detail(scans.iac,"iac_findings","scan_id","config_file,misconfig_id,severity,description,resolution,start_line"), detail(scans.image,"image_vulnerabilities","image_scan_id","vulnerability_id,severity,package_name,installed_version,fixed_version,title"), detail(scans.dast,"dast_findings","scan_id","alert,attack_type,severity,endpoint,method,param,cwe_id,solution")

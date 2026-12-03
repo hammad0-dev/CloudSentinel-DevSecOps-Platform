@@ -63,12 +63,19 @@ function testEnvironment(execution, completed, scans = {}, deployment = null) {
 function stages(execution, scans = {}, deployment = null) {
   const completed = completedList(execution);
   const row = (stage, scan, result, extra = {}) => ({ stage, result, status: scan?.status || null, scanId: scan?.id || null, startedAt: scan?.started_at || null, completedAt: scan?.completed_at || null, durationMs: ms(scan?.started_at, scan?.completed_at), ...extra });
-  const out = [
+  const out = [];
+  // Module 3 "Threat model" (informational, first stage). Only present when the run has a threat model, so reports
+  // of earlier runs (and their report IDs) are unchanged.
+  const tm = scans.threatModel;
+  if (tm) out.push({ stage: 'Threat model', result: tm.status === 'COMPLETED' ? 'COMPLETED' : tm.status === 'RUNNING' ? 'RUNNING' : 'SKIPPED', status: tm.status, scanId: tm.id,
+    startedAt: null, completedAt: tm.created_at || null, durationMs: Number.isFinite(Number(tm.summary_json?.durationMs)) ? Number(tm.summary_json.durationMs) : null,
+    threats: Number(tm.threat_count || 0), bySeverity: tm.summary_json?.bySeverity || null, byStatus: tm.summary_json?.byStatus || null, reason: tm.error || null });
+  out.push(
     row('SAST', scans.sast, scanResult('SAST', scans.sast, completed, execution)),
     row('Dependency', scans.dependency, scanResult('Dependency', scans.dependency, completed, execution)),
     row('IaC', scans.iac, scanResult('IaC', scans.iac, completed, execution)),
     row('Container image', scans.image, !scans.image ? 'NOT_RUN' : scans.image.status === 'COMPLETED' ? 'PASSED' : scans.image.status === 'BLOCKED' ? 'BLOCKED' : scans.image.status === 'RUNNING' ? 'RUNNING' : 'FAILED'),
-  ];
+  );
   const env = testEnvironment(execution, completed, scans, deployment);
   out.push(row('DAST', scans.dast, env.status === 'needs fix' && !scans.dast ? 'NEEDS_FIX' : scanResult('DAST', scans.dast, completed, execution), { testEnvironment: env }));
   // Promote (from pipeline_executions.promote_result): status and the stage's own start/finish time.

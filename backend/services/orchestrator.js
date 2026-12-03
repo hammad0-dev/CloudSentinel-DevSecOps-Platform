@@ -8,6 +8,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const telemetry = require("./pipelineTelemetry");
 const runStage = telemetry.instrumentStage(runStageRaw);
 const runDeployStage = telemetry.instrumentStage(runDeployStageRaw, () => "Deploy");
+// Module 3: "Threat model" stage, before SAST. Informational: it never stops the pipeline. Analysis errors are stored
+// as a SKIPPED threat model with the reason (services/threatModel/store.js run()); anything else is logged and the
+// pipeline continues. THREAT_MODEL_STAGE=off disables it. It is not added to stages_completed (that list drives the
+// gates, eligibility and promote); its status is read from threat_models.
+const runThreatModelStage = telemetry.instrumentStage(async (executionId, projectId, userId) =>
+  require("./threatModel/store").run(pool, { projectId, userId, executionId, trigger: "pipeline" }), () => "Threat model");
+async function threatModelStage(executionId, projectId, userId) {
+  if (String(process.env.THREAT_MODEL_STAGE || "").toLowerCase() === "off") return null;
+  try {
+    const result = await runThreatModelStage(executionId, projectId, userId);
+    if (result?.status !== "COMPLETED") console.warn(`[orchestrator] Threat model stage ${String(result?.status || "skipped").toLowerCase()} for project ${projectId}: ${result?.error || "no result"}`);
+    return result;
+  } catch (err) {
+    console.warn(`[orchestrator] Threat model stage skipped for project ${projectId}: ${String(err?.message || err).slice(0, 300)}`);
+    return null;
+  }
+}
+// After the last stage that ran (success or stop): CONFIRMED / MITIGATED / NOT_COVERED / PENDING from this run's findings.
+async function updateThreatStatuses(executionId, projectId) {
+  if (String(process.env.THREAT_MODEL_STAGE || "").toLowerCase() === "off") return;
+  try { await require("./threatModel/store").updateStatuses(pool, projectId, executionId); }
+  catch (err) { console.warn(`[orchestrator] Threat statuses not updated for execution ${executionId}: ${String(err?.message || err).slice(0, 300)}`); }
+}
 
 async function runStageRaw(executionId, projectId, userId, stageName, endpoint) {
   const commissioning = !!require('./activeDastCommissioning').selection({projectId,executionId,userId});
@@ -131,6 +154,9 @@ async function runPipeline(executionId, projectId, userId, options = {}) {
     if(!provenanceMode)await pool.query("UPDATE pipeline_executions SET status = 'RUNNING' WHERE id = $1", [executionId]);
 
     const stagesCompleted = [];
+
+    // Phase 0: Threat model (Module 3), informational; never throws.
+    await threatModelStage(executionId, projectId, userId);
 
     // Phase 1: Static analysis (fail-fast on CRITICAL)
     const staticStages = [
@@ -259,6 +285,7 @@ async function runPipeline(executionId, projectId, userId, options = {}) {
       require('./commissioningFixtureStage').release(context);
       if(process.env.DAST_COMMISSIONING_SETUP_ENABLED==='true')await require('./commissioningPhases').failSetup(pool,context,cleanupFailed);
     }
+    if(!awaitingActiveAuthorization)await updateThreatStatuses(executionId,projectId);
     if(pipelineCompleted){
       try{await require('./deploymentEligibility').record(pool,{projectId,executionId,userId});}
       catch(_){console.error('[deployment-eligibility] Evidence persistence unavailable; no deployment authorized');}
