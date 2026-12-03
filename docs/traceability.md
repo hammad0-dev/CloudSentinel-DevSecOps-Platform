@@ -210,6 +210,18 @@ Run: `cd backend && npm run test:ml`; services: `pytest services-ml/ml-sast/test
 | 6 | FE-2 (Module 11) | `cloudtrail:LookupEvents` (read-only) for `CLOUDTRAIL_ALERTS=on` in the dev policy, under the 6144-character limit | `terraform/docs/policies/cloudsentinel-dev-container.json` | `backend/test/shared-env-safety.test.js` |
 | 7 | FE-3, FE-5 (Modules 2, 8) | Creation progress list (plan, checks, apply, platform install, deploy, load balancer) with the current step on the Cloud and CI/CD pages | `backend/services/autoDeploy/service.js` (progressOf), `frontend/src/components/DeployProgress.jsx`, `frontend/src/utils/autoDeploy.js`, `frontend/src/pages/CICDPipeline.jsx`, `frontend/src/components/AutoDeployPanel.jsx` | `frontend/tests/deploy-progress-render.test.cjs`, `frontend/test/redesign.spec.js`, `frontend/src/utils/autoDeploy.test.js` |
 
+### Secret rotation: any secret under the project prefix (`fix/secret-rotate-prefix`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 9 | FE-4 | Rotate accepts an ExternalSecret whose remote key is any Secrets Manager secret under the project's own prefix `cloudsentinel/p-<id>/` (not only `app` / `frontend` / `backend`, so secrets made with "Add secret" rotate too); keys of other projects, `..`, wildcards, ARNs, RDS-managed `rds!db-*` and more than one remote key stay refused; the script applies the same rule | `backend/services/secretsService.js` (SM_ID), `scripts/rotate-secret.sh`, `backend/services/secretsInventory.js` | `backend/test/secrets-service.test.js` |
+
+### ML SAST: CWE-89 guard (`fix/sast-cwe89-guard`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 1 | FE-1 | Deterministic post-model guard for CWE-89 (Python and JavaScript): constant or parameterized SQL is downgraded to INFO ("reviewed: constant / parameterized"); SQL built from variables or request data keeps the finding; model unchanged | `services-ml/ml-sast/sastml/sqlguard.py`, `services-ml/ml-sast/app.py` | `services-ml/ml-sast/tests/test_sqlguard.py`; before/after with ml-sast-v3 on the two-tier sample and two deliberately vulnerable apps (PR description) |
+
 ### Explicit Kubernetes targets (`fix/explicit-kube-context`)
 
 | Module | FE | What | Implementation | Evidence |
