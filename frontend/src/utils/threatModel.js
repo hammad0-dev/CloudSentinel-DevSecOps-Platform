@@ -88,7 +88,8 @@ export function diagramLayout(model, { colW = 230, boxW = 186, boxH = 54, gapY =
     if (a.col < b.col) { x1 = a.x + a.w; y1 = a.y + a.h / 2; x2 = b.x; y2 = b.y + b.h / 2; const mx = (x1 + x2) / 2; d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`; }
     else if (a.col > b.col) { x1 = a.x; y1 = a.y + a.h / 2 + 8; x2 = b.x + b.w; y2 = b.y + b.h / 2 + 8; const mx = (x1 + x2) / 2; d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`; }
     else { const down = a.y < b.y; x1 = a.x + a.w / 2 + (down ? 0 : 20); y1 = down ? a.y + a.h : a.y; x2 = b.x + b.w / 2 + (down ? 0 : 20); y2 = down ? b.y : b.y + b.h; d = `M${x1},${y1} L${x2},${y2}`; }
-    return { id: f.id, d, label: `${f.protocol}${f.port ? `:${f.port}` : ""}`, lx: (x1 + x2) / 2, ly: (y1 + y2) / 2 - 4, crosses: !!f.crossesTrustBoundary, flow: f };
+    const proto = f.protocol === "kubernetes-api" ? "k8s" : f.protocol;
+    return { id: f.id, d, label: `${proto}${f.port && proto !== "k8s" ? `:${f.port}` : ""}`, lx: (x1 + x2) / 2, ly: (y1 + y2) / 2 - 4, crosses: !!f.crossesTrustBoundary, flow: f };
   }).filter(Boolean);
   return { cols: cols.map((b, i) => ({ id: b, label: BOUNDARY[b], x: i * colW + 6, w: colW - 12 })), boxes: [...boxes.values()], arrows, width, height };
 }
