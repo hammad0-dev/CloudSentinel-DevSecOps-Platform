@@ -24,6 +24,7 @@ import SecretsManagement from "./pages/SecretsManagement";
 import SecurityResults from "./pages/SecurityResults";
 import GovernanceDashboard from "./pages/GovernanceDashboard";
 import ProfileSettings from "./pages/ProfileSettings";
+import ThreatModel from "./pages/ThreatModel";
 
 function ProtectedRoute({ children }) {
   const { loading } = useAuth();
@@ -59,6 +60,8 @@ export default function App() {
         <Route path="/projects/:id/iac" element={<ProtectedRoute><IaCSecurity /></ProtectedRoute>} />
         <Route path="/projects/:id/image" element={<ProtectedRoute><ImageScanResults /></ProtectedRoute>} />
         <Route path="/cicd" element={<ProtectedRoute><CICDPipeline /></ProtectedRoute>} />
+        <Route path="/threat-model" element={<ProtectedRoute><ThreatModel /></ProtectedRoute>} />
+        <Route path="/projects/:id/threat-model" element={<ProtectedRoute><ThreatModel /></ProtectedRoute>} />
         <Route path="/projects/:projectId/executions/:executionId/report" element={<ProtectedRoute><ExecutionReport /></ProtectedRoute>} />
         <Route path="/dependencies" element={<ProtectedRoute><Dependencies /></ProtectedRoute>} />
         <Route path="/iac" element={<ProtectedRoute><IaCSecurity /></ProtectedRoute>} />

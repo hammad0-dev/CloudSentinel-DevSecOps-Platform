@@ -1,13 +1,14 @@
 import { NavLink, useLocation } from "react-router-dom";
-import { Bell, ClipboardCheck, Cloud, FileCode2, FolderOpen, GitBranch, Globe, KeyRound, Layers, LayoutDashboard, LogOut, Package, Server, Settings, Shield, ShieldCheck } from "lucide-react";
+import { Bell, ClipboardCheck, Cloud, FileCode2, FolderOpen, GitBranch, Globe, KeyRound, Layers, LayoutDashboard, LogOut, Package, Server, Settings, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
-// Navigation order (decided): Dashboard, Projects, CI/CD, Security Results (SAST, Dependency/SBOM, IaC, DAST),
+// Navigation order (decided): Dashboard, Projects, CI/CD, Threat model (Module 3), Security Results (SAST, Dependency/SBOM, IaC, DAST),
 // Kubernetes, Cloud, Monitoring, Secrets, Compliance.
 export const NAV = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/projects", label: "Projects", icon: FolderOpen },
   { to: "/cicd", label: "CI/CD", icon: GitBranch },
+  { to: "/threat-model", label: "Threat model", icon: ShieldAlert },
   { group: "Security Results", icon: ShieldCheck, items: [
     { to: "/results/sast", label: "SAST", icon: FileCode2 },
     { to: "/results/dependencies", label: "Dependency / SBOM", icon: Package },
@@ -28,6 +29,7 @@ export function activeSection(pathname) {
   if (/^\/projects\/[^/]+\/(iac|image)/.test(pathname) || pathname === "/iac") return "/results/iac";
   if (pathname === "/dependencies") return "/results/dependencies";
   if (/^\/projects\/[^/]+\/executions\//.test(pathname)) return "/cicd";
+  if (/^\/projects\/[^/]+\/threat-model/.test(pathname)) return "/threat-model";
   if (["/findings", "/analytics", "/reports"].includes(pathname)) return "/dashboard";
   const hit = NAV.flatMap((n) => n.items || [n]).find((n) => pathname === n.to || pathname.startsWith(`${n.to}/`));
   return hit?.to || null;
