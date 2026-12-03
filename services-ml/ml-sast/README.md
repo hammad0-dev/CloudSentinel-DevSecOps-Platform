@@ -43,6 +43,24 @@ The severity of each finding depends on its class:
 | HIGH | CWE-79, CWE-22, CWE-798 |
 | MEDIUM | CWE-327 |
 
+## CWE-89 guard (after the model)
+
+The model scores a whole function and can flag one that only runs fixed SQL. `sastml/sqlguard.py` re-reads every unit
+flagged for CWE-89 with a real parser (Python `ast`, JavaScript tree-sitter) and checks each SQL-executing call
+(`execute`, `executemany`, `fetchrow`, `raw`, `read_sql`, SQLAlchemy `text()`; `query`, `execute`, `raw`, `prepare`,
+sqlite3 `run`/`all`/`get`/`each` with SQL text, pg `{ text, values }`, `sql`-tagged templates):
+
+| Verdict | When | Result |
+|---|---|---|
+| `constant` | every SQL call takes a string literal, a constant concatenation, a template literal / f-string without interpolation, or a name / `const` object property / module dict that resolves to one | severity **INFO**, rule `<lang>.sql-injection.reviewed`, `reviewed: "constant"`, message starts with "reviewed: constant" |
+| `parameterized` | the same, and values are bound separately (`$1`, `?`, `%s`, `%(name)s`, `:name`) | INFO, `reviewed: "parameterized"` |
+| `unsafe` | SQL text is built from variables or request data anywhere in the unit: `+` concatenation, `+=`, template literal `${...}`, f-string, `.format()`, `%` formatting, `.concat()` | the model's finding, unchanged |
+| `unknown` | the guard cannot prove it (query from a parameter or a function result, a reassigned or mutable name, no SQL call recognized, the file does not parse) | the model's finding, unchanged |
+
+The downgraded finding keeps the model's confidence and agreeing models in its message, and no longer blocks the gate,
+which blocks on CRITICAL. Other CWEs and the rule-based secrets detector are never touched, and the model is not
+changed. `ML_SAST_SQL_GUARD=off` reports the model's findings as they are. Tests: `tests/test_sqlguard.py`.
+
 ## Model artifact
 
 `MODEL_PATH` is either of these:

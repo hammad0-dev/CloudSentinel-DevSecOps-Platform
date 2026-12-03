@@ -15,8 +15,14 @@ over the model file (for a folder: its weights file) at startup.
 Without a model file the service is "untrained": /scan returns no findings and /model-info says so.
 It never fabricates findings.
 
+CWE-89 guard (``sastml.sqlguard``): after the model, a deterministic check re-reads every unit flagged for SQL
+injection. If every SQL call in it takes a constant query (optionally with bound parameters) and no SQL text is built
+from variables, the finding is downgraded to INFO with "reviewed: constant" / "reviewed: parameterized" (rule
+``<lang>.sql-injection.reviewed``, field ``reviewed``). Anything else keeps the model's finding unchanged. The model
+itself is not changed.
+
 Env: MODEL_PATH, MODEL_META_PATH, ML_SAST_CONFIDENCE_THRESHOLD (overrides the model's default threshold),
-ML_SAST_MAX_FILES, ML_SAST_MAX_FILE_CHARS.
+ML_SAST_MAX_FILES, ML_SAST_MAX_FILE_CHARS, ML_SAST_SQL_GUARD (default on; "off" reports the model's findings as is).
 """
 import hashlib
 import json
@@ -28,6 +34,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from sastml import CLASSES
+from sastml.sqlguard import review as review_sql
 from sastml.extract import extract, language_of
 from sastml.features import explain
 
@@ -36,6 +43,7 @@ MODEL_PATH = Path(os.environ.get("MODEL_PATH", "/models/ml-sast/model.joblib"))
 MAX_FILES = int(os.environ.get("ML_SAST_MAX_FILES", "5000"))
 MAX_FILE_CHARS = int(os.environ.get("ML_SAST_MAX_FILE_CHARS", str(1024 * 1024)))
 SUPPORTED_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".jsx")
+SQL_GUARD = os.environ.get("ML_SAST_SQL_GUARD", "on").strip().lower() not in ("off", "false", "0", "no")
 
 RULES = {
     "CWE-89": ("sql-injection", "CRITICAL", "SQL injection: query built from untrusted input"),
@@ -70,6 +78,9 @@ class Finding(BaseModel):
     # v3 ensemble only: names of the base models that flagged this finding (rf, lgbm, codebert_xgb). Unset (and
     # omitted from the response) for v1/v2 models and for the rule-based secrets detector.
     models_agree: Optional[List[str]] = None
+    # CWE-89 guard only: "constant" or "parameterized" when a deterministic check showed that every SQL call in the
+    # unit uses a constant query (and bound parameters); the finding is then INFO. Unset otherwise.
+    reviewed: Optional[Literal["constant", "parameterized"]] = None
 
 
 class ScanResponse(BaseModel):
@@ -152,7 +163,7 @@ def units_of(files):
     return units
 
 
-def finding(path, u, cwe_index, conf, detector="ml", models=None):
+def finding(path, u, cwe_index, conf, detector="ml", models=None, source=None):
     cwe = CLASSES[cwe_index]
     slug, severity, title = RULES[cwe]
     where = "top-level code" if u.name == "<module>" else f"function '{u.name}'"
@@ -165,17 +176,24 @@ def finding(path, u, cwe_index, conf, detector="ml", models=None):
         msg = f"{title} suspected in {where} (model confidence {conf:.2f}{agree}" + (f"; signals: {', '.join(signals)}" if signals else "") + ")."
         rule = f"{u.lang}.{slug}"
     extra = {"models_agree": list(models)} if models is not None else {}
+    if cwe == "CWE-89" and detector == "ml" and SQL_GUARD and source is not None:
+        verdict, why = review_sql(u.lang, source, u)
+        if verdict in ("constant", "parameterized"):
+            note = ("reviewed: parameterized (constant SQL with bound parameters" if verdict == "parameterized" else "reviewed: constant (constant SQL")
+            msg = (f"{note}; {why}; no concatenation, template interpolation, f-string or .format from variables). "
+                   f"Downgraded from {severity} to INFO by the deterministic CWE-89 guard. Model output: {msg}")
+            severity, rule, extra = "INFO", f"{rule}.reviewed", {**extra, "reviewed": verdict}
     return Finding(rule=rule, cwe_id=int(cwe.split("-")[1]), severity=severity, message=msg,
                    file_path=path, line_number=max(u.start_line, 1), confidence=round(conf, 4), **extra)
 
 
-def to_findings(units, proba, threshold):
+def to_findings(units, proba, threshold, sources=None):
     findings = []
     for (path, u), p in zip(units, proba):
         best = max(range(1, len(CLASSES)), key=lambda i: p[i])
         conf = float(p[best])
         if conf >= threshold:
-            findings.append(finding(path, u, best, conf))
+            findings.append(finding(path, u, best, conf, source=(sources or {}).get(path)))
     return findings
 
 
@@ -187,13 +205,14 @@ def scan(request: ScanRequest):
     if not units:
         return {"findings": []}
     codes, langs = [u.code for _, u in units], [u.lang for _, u in units]
+    sources = {f.path: f.content for f in request.files}
     try:
         if hasattr(MODEL, "candidates"):  # v2 hybrid: ML ensemble + rule-based secrets, several findings per unit
             cands = MODEL.candidates(codes, langs)
             # v2 candidates are (class, confidence, detector); v3 adds the agreeing model names (rule-based: [] -> unset)
-            return {"findings": [finding(path, u, c[0], c[1], c[2], (c[3] or None) if c[2] == "ml" and len(c) > 3 else None)
+            return {"findings": [finding(path, u, c[0], c[1], c[2], (c[3] or None) if c[2] == "ml" and len(c) > 3 else None, sources.get(path))
                                  for (path, u), cs in zip(units, cands) for c in cs]}
         proba = MODEL.predict_proba(codes, langs)
     except Exception as exc:  # model failure must surface, never look like a clean scan
         raise HTTPException(status_code=500, detail=f"model scan failed: {type(exc).__name__}") from exc
-    return {"findings": to_findings(units, proba, MODEL_INFO["threshold"])}
+    return {"findings": to_findings(units, proba, MODEL_INFO["threshold"], sources)}

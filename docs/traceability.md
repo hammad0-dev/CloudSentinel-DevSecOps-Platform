@@ -215,3 +215,9 @@ Run: `cd backend && npm run test:ml`; services: `pytest services-ml/ml-sast/test
 | Module | FE | What | Implementation | Evidence |
 |---|---|---|---|---|
 | 9 | FE-4 | Rotate accepts an ExternalSecret whose remote key is any Secrets Manager secret under the project's own prefix `cloudsentinel/p-<id>/` (not only `app` / `frontend` / `backend`, so secrets made with "Add secret" rotate too); keys of other projects, `..`, wildcards, ARNs, RDS-managed `rds!db-*` and more than one remote key stay refused; the script applies the same rule | `backend/services/secretsService.js` (SM_ID), `scripts/rotate-secret.sh`, `backend/services/secretsInventory.js` | `backend/test/secrets-service.test.js` |
+
+### ML SAST: CWE-89 guard (`fix/sast-cwe89-guard`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 1 | FE-1 | Deterministic post-model guard for CWE-89 (Python and JavaScript): constant or parameterized SQL is downgraded to INFO ("reviewed: constant / parameterized"); SQL built from variables or request data keeps the finding; model unchanged | `services-ml/ml-sast/sastml/sqlguard.py`, `services-ml/ml-sast/app.py` | `services-ml/ml-sast/tests/test_sqlguard.py`; before/after with ml-sast-v3 on the two-tier sample and two deliberately vulnerable apps (PR description) |
