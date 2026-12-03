@@ -7,6 +7,8 @@ const adapters=[
  {source:'IMAGE',table:'image_scans',detail:'image_vulnerabilities',link:'image_scan_id',count:'total_vulnerabilities',statuses:['COMPLETED','BLOCKED']},
  {source:'DAST',table:'dast_scans',detail:'dast_findings',link:'scan_id',count:'total_findings',statuses:['COMPLETED']},
  {source:'ACTIVE_DAST',table:'active_dast_executions',statuses:['COMPLETED_WITH_FINDINGS','COMPLETED_NO_FINDINGS']},
+ // Module 3: one governance scan per completed threat model; its threats are imported for review only.
+ {source:'THREAT_MODEL',table:'threat_models',detail:'threats',link:'threat_model_id',count:'threat_count',statuses:['COMPLETED']},
 ];
 async function sync(pool,userId) {
  const client=await pool.connect();const sources=[];let imported=0;

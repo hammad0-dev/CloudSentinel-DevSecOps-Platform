@@ -19,7 +19,7 @@ async function summary(pool, userId, { now = new Date() } = {}) {
   const [latest, recent, findings, deployments] = await Promise.all([
     pool.query('SELECT DISTINCT ON (project_id) id, project_id, status, triggered_by, started_at, completed_at, stages_completed, failure_reason FROM pipeline_executions WHERE project_id = ANY($1::int[]) ORDER BY project_id, started_at DESC, id DESC', [ids]),
     pool.query('SELECT id, project_id, status, triggered_by, started_at, completed_at, stages_completed, failure_reason FROM pipeline_executions WHERE project_id = ANY($1::int[]) ORDER BY started_at DESC, id DESC LIMIT 8', [ids]),
-    optional(pool, "SELECT project_id, severity, COUNT(*)::int AS n FROM governance_findings WHERE project_id = ANY($1::int[]) AND status = 'OPEN' GROUP BY project_id, severity", [ids]),
+    optional(pool, "SELECT project_id, severity, COUNT(*)::int AS n FROM governance_findings WHERE project_id = ANY($1::int[]) AND status = 'OPEN' AND source <> 'THREAT_MODEL' GROUP BY project_id, severity", [ids]),
     optional(pool, 'SELECT DISTINCT ON (project_id) project_id, status, live_url, expires_at, health_status, health_checked_at, shared_env FROM auto_deployments WHERE project_id = ANY($1::int[]) ORDER BY project_id, id DESC', [ids]),
   ]);
   const byId = (rows, key = 'project_id') => new Map(rows.map(r => [r[key], r]));

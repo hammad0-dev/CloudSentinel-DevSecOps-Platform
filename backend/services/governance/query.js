@@ -22,6 +22,7 @@ function scope(userId,f) {
  const add=(sql,value)=>{params.push(value);parts.push(sql.replace('?',`$${params.length}`));};
  if(f.project)add('p.id=?',f.project);
  if(f.source)add('g.source=?',f.source);
+ else parts.push("g.source<>'THREAT_MODEL'"); // modeled threats are listed only when that source is selected
  if(f.from)add("g.scanned_at >= (?::date::timestamp AT TIME ZONE 'UTC')",f.from);
  if(f.to)add("g.scanned_at < ((?::date + INTERVAL '1 day') AT TIME ZONE 'UTC')",f.to);
  return {params,where:parts.join(' AND ')};
