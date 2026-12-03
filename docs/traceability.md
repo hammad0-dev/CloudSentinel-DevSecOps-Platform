@@ -209,3 +209,10 @@ Run: `cd backend && npm run test:ml`; services: `pytest services-ml/ml-sast/test
 | 5 | FE-3, FE-5 (Modules 8, 11) | AWS sign-in checked per profile before creation, destroy and deploy; friendly "aws login --profile" text on the status API and by email; resume from the failed step; destroys retried after sign-in | `backend/services/autoDeploy/{awsLogin,sharedEnv,service,config,index}.js` | `backend/test/shared-env-safety.test.js` |
 | 6 | FE-2 (Module 11) | `cloudtrail:LookupEvents` (read-only) for `CLOUDTRAIL_ALERTS=on` in the dev policy, under the 6144-character limit | `terraform/docs/policies/cloudsentinel-dev-container.json` | `backend/test/shared-env-safety.test.js` |
 | 7 | FE-3, FE-5 (Modules 2, 8) | Creation progress list (plan, checks, apply, platform install, deploy, load balancer) with the current step on the Cloud and CI/CD pages | `backend/services/autoDeploy/service.js` (progressOf), `frontend/src/components/DeployProgress.jsx`, `frontend/src/utils/autoDeploy.js`, `frontend/src/pages/CICDPipeline.jsx`, `frontend/src/components/AutoDeployPanel.jsx` | `frontend/tests/deploy-progress-render.test.cjs`, `frontend/test/redesign.spec.js`, `frontend/src/utils/autoDeploy.test.js` |
+
+### ML SAST: CWE-89 guard (`fix/sast-cwe89-guard`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 1 | FE-1 | Deterministic post-model guard for CWE-89 (Python and JavaScript): constant or parameterized SQL is downgraded to INFO ("reviewed: constant / parameterized"); SQL built from variables or request data keeps the finding; model unchanged | `services-ml/ml-sast/sastml/sqlguard.py`, `services-ml/ml-sast/app.py` | `services-ml/ml-sast/tests/test_sqlguard.py`; before/after with ml-sast-v3 on the two-tier sample and two deliberately vulnerable apps (PR description) |
+
