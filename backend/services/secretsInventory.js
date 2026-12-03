@@ -121,7 +121,7 @@ async function esoInstalled(ctx, run) {
 
 // Rotation is not a button: nothing on this stack can rotate a secret value safely from the UI.
 function rotationGuide(projectId, esoPresent, ctx) {
-  const command = `scripts/rotate-secret.sh --secret-id cloudsentinel/p-${projectId}/<app|frontend|backend> --key <KEY>`;
+  const command = `scripts/rotate-secret.sh --secret-id cloudsentinel/p-${projectId}/<name> --key <KEY>`;
   return esoPresent
     ? { available: true, command, text: `External Secrets Operator is installed on ${ctx}. Run ${command} against a configured AWS Secrets Manager target; ExternalSecret-managed secrets pick up the new version within their refreshInterval (mounted files without a redeploy, environment variables after a pod restart).` }
     : { available: false, command, text: `Not available on this cluster: ${ctx} has no External Secrets Operator, so no secret here is synced from AWS Secrets Manager. scripts/rotate-secret.sh rotates AWS Secrets Manager secrets; run it against a configured target (an EKS cluster with ESO). The UI does not rotate secrets.` };

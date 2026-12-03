@@ -22,7 +22,12 @@ const NAME_RE = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/;
 const TYPE_RE = /^[A-Za-z0-9./_-]{1,100}$/;
 const KEY_RE = /^[A-Za-z0-9._-]{1,253}$/;
 const AWS_KEY_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
-const SM_ID = id => new RegExp(`^cloudsentinel/p-${id}/(app|frontend|backend)$`);
+// A Secrets Manager name under this project's own prefix cloudsentinel/p-<id>/ (any secret of the project, not only
+// app / frontend / backend). Segments start with [A-Za-z0-9_+=@-], so "." / ".." / "*" / "!" (RDS-managed rds!db-*)
+// and ARNs never match; at most 8 segments and 512 characters (the Secrets Manager name limit). Same rule as
+// scripts/rotate-secret.sh.
+const SM_SEGMENT = '[A-Za-z0-9_+=@-][A-Za-z0-9_+=.@-]{0,127}';
+const SM_ID = id => ({ test: v => typeof v === 'string' && v.length <= 512 && new RegExp(`^cloudsentinel/p-${id}/${SM_SEGMENT}(/${SM_SEGMENT}){0,7}$`).test(v) });
 const PROTECTED = new Set([11, 13, 17]); // same as scripts/rotate-secret.sh
 const NOT_ROTATABLE = {
   'kubernetes.io/service-account-token': 'Kubernetes manages service account tokens',
@@ -316,7 +321,7 @@ async function rotate(pool, user, id, name, body, given) {
     const remote = [...(external.spec?.dataFrom || []).map(d => d.extract?.key), ...(external.spec?.data || []).map(d => d.remoteRef?.key)].filter(Boolean);
     if (remote.some(k => /rds!db-/.test(k))) return fail(409, 'This secret is the RDS-managed database password; rotate it in Amazon RDS');
     const secretId = remote[0];
-    if (remote.length !== 1 || !SM_ID(a.projectId).test(secretId || '')) return fail(409, 'The ExternalSecret does not point to this project\'s own Secrets Manager secret');
+    if (remote.length !== 1 || !SM_ID(a.projectId).test(secretId || '')) return fail(409, `The ExternalSecret does not point to a Secrets Manager secret of this project (cloudsentinel/p-${a.projectId}/...)`);
     if (keys.some(k => !AWS_KEY_RE.test(k))) return fail(409, 'Key names must be upper-case environment variable names to rotate in Secrets Manager');
     const profile = /^[A-Za-z0-9_-]{1,64}$/.test(deps.env.SECRETS_ROTATE_AWS_PROFILE || '') ? deps.env.SECRETS_ROTATE_AWS_PROFILE : 'cloudsentinel-dev';
     const r = await deps.script(['--secret-id', secretId, ...keys.flatMap(k => ['--key', k]), '--profile', profile]);
