@@ -48,31 +48,53 @@ const CODE = /(^|\/)([^/]+\.(?:py|js|mjs|cjs)|\.env\.example|\.env\.sample)$/;
 const SKIP_DIR = /(^|\/)(node_modules|\.git|\.venv|venv|__pycache__|dist|build|coverage|\.terraform)(\/|$)/;
 
 // Bounded read of a local checkout (CLI and tests). Returns the same shape as the GitHub source plus `paths`.
-async function localSource(dir, { maxPaths = 2000, maxFiles = 60, maxBytes = 65536 } = {}) {
+// Default: throws when a bound is exceeded (the EKS generator must not guess). `lenient: true` (threat model) keeps
+// what fits instead: the walk stops at maxPaths, files over maxBytes are skipped and only the first maxFiles wanted
+// files are read (manifests first); everything left out is listed in `skipped` and `truncated` is set.
+// `extra` (RegExp) also reads matching files (Kubernetes YAML, Terraform, ...) into a separate `extra` map, so
+// `files`/`code` and therefore classify() see exactly what they did before.
+async function localSource(dir, { maxPaths = 2000, maxFiles = 60, maxBytes = 65536, lenient = false, extra = null } = {}) {
   const root = await fs.realpath(dir);
-  const paths = [];
+  const paths = [], skipped = [];
+  let truncated = false;
   async function walk(rel) {
     for (const entry of await fs.readdir(path.join(root, rel), { withFileTypes: true })) {
+      if (truncated) return;
       const p = rel ? `${rel}/${entry.name}` : entry.name;
       if (SKIP_DIR.test(p)) continue;
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) await walk(p);
-      else if (entry.isFile()) { paths.push(p); if (paths.length > maxPaths) throw fail('Repository too large for bounded analysis'); }
+      else if (entry.isFile()) {
+        paths.push(p);
+        if (paths.length > maxPaths) { if (!lenient) throw fail('Repository too large for bounded analysis'); paths.pop(); truncated = true; skipped.push(`more than ${maxPaths} files: walk stopped`); return; }
+      }
     }
   }
   await walk('');
   paths.sort();
-  const files = {}, code = {};
-  const wanted = paths.filter(p => MANIFEST.test(p) || CODE.test(p));
-  if (wanted.length > maxFiles) throw fail('Repository needs manual analysis: too many manifests or source files');
+  const files = {}, code = {}, extraFiles = {};
+  const isExtra = p => !!extra && extra.test(p) && !MANIFEST.test(p) && !CODE.test(p);
+  let wanted = paths.filter(p => MANIFEST.test(p) || CODE.test(p) || isExtra(p));
+  if (!extra) wanted = wanted.filter(p => MANIFEST.test(p) || CODE.test(p));
+  if (wanted.length > maxFiles) {
+    if (!lenient) throw fail('Repository needs manual analysis: too many manifests or source files');
+    const rank = p => (MANIFEST.test(p) ? 0 : isExtra(p) ? 1 : 2);
+    const keep = new Set([...wanted].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).slice(0, maxFiles));
+    for (const p of wanted) if (!keep.has(p)) skipped.push(`${p}: over the ${maxFiles}-file bound`);
+    wanted = wanted.filter(p => keep.has(p));
+    truncated = true;
+  }
   for (const p of wanted) {
     const st = await fs.stat(path.join(root, p));
-    if (st.size > maxBytes) throw fail('Repository file exceeds analysis bound');
+    if (st.size > maxBytes) { if (!lenient) throw fail('Repository file exceeds analysis bound'); skipped.push(`${p}: larger than ${maxBytes} bytes`); truncated = true; continue; }
     const text = await fs.readFile(path.join(root, p), 'utf8');
-    if (MANIFEST.test(p)) files[p] = text; else code[p] = text;
+    if (MANIFEST.test(p)) files[p] = text; else if (CODE.test(p)) code[p] = text; else extraFiles[p] = text;
   }
   const commit = sha256(JSON.stringify([paths, files, code]));
-  return { commit, files, code, paths, local: true };
+  const out = { commit, files, code, paths, local: true };
+  if (extra) out.extra = extraFiles;
+  if (lenient) Object.assign(out, { truncated, skipped });
+  return out;
 }
 
 // ---- detection helpers -------------------------------------------------------------------------------------
@@ -444,4 +466,6 @@ module.exports = {
   ACCOUNT, REGION, PROTECTED_PROJECTS, MODULE_TAG, DEFAULT_CLUSTER, ECR_HOST, BASE_IMAGES, TEMPLATE_DIRS, REPO_ROOT,
   localSource, classify, buildTfvars, generate, generateDockerfile, inspectPlan, inspectDestroyPlan, recoveryAddresses, assertProject,
   envNamesFrom, portFrom, MANIFEST, CODE, SKIP_DIR,
+  // Shared with the threat model (services/threatModel/architecture.js); behaviour unchanged.
+  unitsFrom, entrypointFor, portFor, unitCode, envFileNames, posixDir, PLATFORM_ENV, DB_ENV, ENV_NAME, SUPPORTED_DATABASES,
 };
