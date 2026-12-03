@@ -123,22 +123,44 @@ Tests: `backend/test/kubernetes-usage-compliance.test.js`, 6 tests.
 
 ## D1. Module 3: Threat Modeling & Attack Surface Analysis
 
-The SRS (1.7.3) lists FE-1 to FE-7. **Module 3 is not implemented.** There is no threat-model service, route,
-table or screen, and the sidebar has no Threat Modeling entry. "Threat modeling" appears only as text on the
-Landing, Login and Register pages.
+The SRS (1.7.3) lists FE-1 to FE-7; the screens are M10 (FR-10.1 to 10.6) and M11 (FR-11.1 to 11.5). It is
+implemented on `feat/threat-modeling`. Method, rule table, severity formula and limitations are in
+`docs/threat-modeling.md`, and the file-level mapping is in `docs/traceability.md`.
 
-| Req | SRS text | Status | What exists / gap |
+**Real run.** Project 18 (sample-flask, Python/Flask), pipeline execution 59 (webhook, commit `af2f34d`):
+- The Threat model stage ran first: model #1, one-tier, 12 threats (3 HIGH, 7 MEDIUM, 2 LOW), 1.7 s. SAST started after it.
+- The pipeline went on through SAST, Dependency and IaC, then stopped at the container image gate (1 HIGH OS-package vulnerability with a fix). That stop is unrelated to the threat model.
+- The statuses were updated from execution 59:
+  - 1 CONFIRMED: TM-T-04, linked to 10 dependency CVEs (Flask, Jinja2, Werkzeug);
+  - 1 MITIGATED: TM-T-09, the build;
+  - 4 PENDING: DAST did not run;
+  - 6 NOT_COVERED.
+
+| Req | SRS text | Status | Evidence |
 |---|---|---|---|
-| FE-1 | Generate a high-level architecture model of the application using repository configuration files | partly (indirect) | The EKS generator's analyze step (`backend/services/eksWorkload.js`, Cloud Deployment → infrastructure workflow → Analyze) detects languages, frameworks, databases and the one/two/three-tier layout from repository files. There is no architecture model or diagram for threat modeling |
-| FE-2 | Identify system components such as services, APIs, databases, and infrastructure elements | partly (indirect) | The same analyze output lists components (backend, frontend, database client) from declarations; APIs are not identified |
-| FE-3 | Apply the STRIDE threat modeling methodology to analyze potential security threats | not met | no STRIDE analysis anywhere |
-| FE-4 | Identify attack surfaces including exposed APIs, public network services, and container interfaces | not met | DAST's crawl and the deployment's Service types are recorded, but no attack-surface view is built from them |
-| FE-5 | Map identified threats to security controls enforced in the CI/CD security pipeline | not met | - |
-| FE-6 | Store threat analysis results in the CloudSentinel governance database | not met | no table |
-| FE-7 | Display identified threats and risk levels in the security dashboard | not met | - |
+| FE-1 | Generate a high-level architecture model using repository configuration files | met | `backend/services/threatModel/architecture.js`: manifests, Dockerfile, compose, Kubernetes YAML, Terraform and `.env.example`. Gives one/two/three-tier, static, or partial. All 7 apps in `test-fixtures/` are modeled correctly |
+| FE-2 | Identify components (services, APIs, databases, infrastructure) | met | Components with type, kind, boundary, port and evidence; routes for Express / Flask / FastAPI / Django with auth / upload / admin flags. Project 18: user, GitHub, CI, load balancer, Flask application, container |
+| FE-3 | Apply STRIDE | met | STRIDE per element over 43 rules (`rules.js`, `stride.js`). Every threat has a rule id, at least one valid category and file/line evidence |
+| FE-4 | Identify attack surfaces (exposed APIs, public services, container interfaces) | met | `attackSurface.js`: public endpoints, API routes, container interfaces, database ports, GitHub webhook |
+| FE-5 | Map threats to CI/CD controls | met | `controls.js`: ML SAST, Dependency, IaC + secrets, Image, ML DAST and Kyverno, with CONFIRMED / MITIGATED / NOT_COVERED / PENDING per execution. Verified on execution 59 |
+| FE-6 | Store results in the governance database | met | Migration 033 (`threat_models`, `threats`). Governance source `THREAT_MODEL`, which is excluded from the score and the gate |
+| FE-7 | Display threats and risk levels in the security dashboard | met | Dashboard card (severity counts, confirmed, not covered) and the Threat model page |
+| FR-10.1 to 10.6 | Diagram, STRIDE threats, list, severity, mitigation, PDF | met | `frontend/src/pages/ThreatModel.jsx`, `backend/services/threatModel/report.js`. The real PDF for project 18 has 4 pages |
+| FR-11.1 to 11.5 | Detail, severity label, mitigation, STRIDE category, browsing | met | Detail panel with the likelihood x impact breakdown, linked findings, evidence, and previous/next plus arrow keys |
 
-**Screenshot steps:** none for Module 3 itself. For the partial FE-1/FE-2: sidebar **Cloud Deployment**, select a
-project, then press **Analyze** in the infrastructure workflow and capture the detected components.
+**Partial / limits:**
+- Static analysis of repository files only; Kubernetes YAML is read line by line (no Helm).
+- Rule-based: a threat without a rule is not listed.
+- Python / Node.js only; other stacks get a partial model.
+
+**Screenshot steps.** Run `scripts/start-stack.sh --restart` and sign in as the project owner.
+1. Sidebar **Threat model**, select the project. This is the diagram, summary, threats and attack surface. Press **Run threat model** if no model exists yet.
+2. Click a threat row to open the detail panel. Use **Next** or the right arrow to browse.
+3. Press **Download report** for the PDF.
+4. Sidebar **CI/CD**: Threat model is the first stage, with its threat count.
+5. **Dashboard**: the Threat model card.
+
+Captured for execution 59 (desktop and 390 px) in `~/cloudsentinel-screenshots/threat-model/`.
 
 ## D2. Module 6: Dependency & SBOM Management
 
