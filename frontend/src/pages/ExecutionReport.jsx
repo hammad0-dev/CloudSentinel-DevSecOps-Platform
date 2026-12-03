@@ -14,13 +14,14 @@ import { FileSources, NeedsFixPanel } from "./CICDPipeline";
 
 const display = (v) => (v === null || v === undefined || v === "" ? "—" : String(v));
 const safeUrl = (v) => { try { const u = new URL(v); return ["http:", "https:"].includes(u.protocol) ? u.href : null; } catch { return null; } };
-const RESULT = { PASSED: ["Passed", "ok"], BLOCKED: ["Blocked", "bad"], FAILED: ["Failed", "bad"], RUNNING: ["Running", "run"], NOT_RUN: ["Not run", "muted"], NEEDS_FIX: ["Needs fix", "warn"], SKIPPED: ["Skipped", "muted"] };
+const RESULT = { PASSED: ["Passed", "ok"], BLOCKED: ["Blocked", "bad"], FAILED: ["Failed", "bad"], RUNNING: ["Running", "run"], NOT_RUN: ["Not run", "muted"], NEEDS_FIX: ["Needs fix", "warn"], SKIPPED: ["Skipped", "muted"], COMPLETED: ["Completed", "info"] };
 const SCAN_KEYS = ["sast", "dependency", "iac", "image", "dast"];
 
 // Report stages -> timeline rows (Container image and Active DAST included, as recorded).
 export function reportTimeline(report) {
   return getStageRows(report).map((s) => {
     const [status, tone] = RESULT[s.result] || [String(s.result || "Unknown"), "muted"];
+    if (s.stage === "Threat model") return { name: s.stage, status, tone, duration: s.durationMs === null || s.durationMs === undefined ? null : s.duration, findings: s.result === "COMPLETED" ? `${s.threats} threats` : null, detail: s.reason || null };
     return { name: s.stage, status, tone, duration: s.durationMs === null || s.durationMs === undefined ? null : s.duration, findings: null, detail: [s.testEnvironment, s.engine !== "—" ? s.engine : null].filter(Boolean).join(" · ") || null };
   });
 }

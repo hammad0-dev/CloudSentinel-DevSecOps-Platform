@@ -3,10 +3,11 @@
 //   GET /governance/summary?status=OPEN[&project=]   score + open findings by severity / source
 //   GET /projects/:id/pipelines                         latest runs per project
 //   GET /auto-deploy/:id/status                         deployment + live URL (404 = auto deploy off)
+//   GET /threat-model/summary[?project=]                 latest threat model per project (Module 3 FE-7)
 // Results are one click away: each project row links to its SAST / Dependency / IaC / DAST results.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Activity, AlertOctagon, ExternalLink, GitBranch, ShieldCheck } from "lucide-react";
+import { Activity, AlertOctagon, ExternalLink, GitBranch, ShieldAlert, ShieldCheck } from "lucide-react";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useProjectSelection } from "../lib/projectSelection";
@@ -23,7 +24,33 @@ export function LiveUrl({ view }) {
 
 const resultLinks = (id) => [["SAST", `/projects/${id}/sast`], ["Deps", `/results/dependencies?project=${id}`], ["IaC", `/results/iac?project=${id}`], ["DAST", `/projects/${id}/dast`]];
 
-export function DashboardView({ summary, rows, runs, scoped }) {
+// Threat model card (FE-7): modeled threats by severity and how many no pipeline stage covers.
+export function ThreatModelCard({ data, error, scoped }) {
+  const to = scoped ? `/threat-model?project=${scoped}` : "/threat-model";
+  // An answer without the expected lists is shown as "not reported" instead of breaking the dashboard.
+  if (data && (!Array.isArray(data.projects) || typeof data.totals !== "object" || !data.totals)) data = null;
+  const t = data?.totals;
+  const by = (k, v) => Number(t?.[k]?.[v] || 0);
+  return <Card title={<span className="inline-flex items-center gap-2"><ShieldAlert size={16} className="text-[var(--text-tertiary)]" aria-hidden />Threat model</span>}
+    subtitle={data ? `${data.projects.length} project${data.projects.length === 1 ? "" : "s"} modeled · STRIDE threats from the latest model` : "STRIDE threats from the latest model"}
+    actions={<Link className="text-sm text-[var(--accent-blue)]" to={to}>Open threat model</Link>}>
+    <div data-testid="threat-model-card">
+      {error ? <p className="text-sm text-[var(--text-secondary)]">{error}</p>
+        : !data ? <p className="text-sm text-[var(--text-secondary)]">Not reported.</p>
+        : !data.projects.length ? <p className="text-sm text-[var(--text-secondary)]">No threat model yet. It runs as the first stage of the next pipeline run, or open the page and run it now.</p>
+        : <div className="space-y-3">
+          <SeverityStrip counts={t.bySeverity || {}} empty="No threats in the latest model." />
+          <dl className="grid grid-cols-3 gap-2 text-sm">
+            <div><dt className="text-xs text-[var(--text-tertiary)]">Threats</dt><dd className="tabular-nums font-semibold">{Number(t.total || 0)}</dd></div>
+            <div><dt className="text-xs text-[var(--text-tertiary)]">Confirmed by a scan</dt><dd className={`tabular-nums font-semibold ${by("byStatus", "CONFIRMED") ? "tone-bad" : ""}`}>{by("byStatus", "CONFIRMED")}</dd></div>
+            <div><dt className="text-xs text-[var(--text-tertiary)]">Not covered</dt><dd className={`tabular-nums font-semibold ${by("byStatus", "NOT_COVERED") ? "tone-warn" : ""}`} data-testid="not-covered">{by("byStatus", "NOT_COVERED")}</dd></div>
+          </dl>
+        </div>}
+    </div>
+  </Card>;
+}
+
+export function DashboardView({ summary, rows, runs, scoped, threats, threatsError }) {
   const sev = severityCounts(summary?.bySeverity);
   const score = summary?.score?.value ?? null;
   const open = summary ? Number(summary.total || 0) : null;
@@ -55,6 +82,7 @@ export function DashboardView({ summary, rows, runs, scoped }) {
           ]} />
       </Card>
     </div>
+    <ThreatModelCard data={threats} error={threatsError} scoped={scoped} />
     <Card title="Projects" subtitle="Latest run, deployment and live URL per project">
       <Table label="Project status" rowKey={(r) => r.project.id} rows={rows} empty="No projects in this selection."
         columns={[
@@ -75,18 +103,21 @@ export default function Dashboard() {
   const { projects, projectId } = selection;
   const [summary, setSummary] = useState(null), [summaryError, setSummaryError] = useState("");
   const [board, setBoard] = useState(null), [boardError, setBoardError] = useState(""), [loading, setLoading] = useState(true), [revision, setRevision] = useState(0);
+  const [threats, setThreats] = useState(null), [threatsError, setThreatsError] = useState("");
 
   // Two requests per page: GET /governance/summary (score, findings) and GET /projects/summary (every project's
   // latest run, open findings and deployment).
   const load = useCallback(async (signal) => {
     setLoading(true); setSummaryError(""); setBoardError("");
     await api.post("/governance/sync", {}, { signal }).catch(() => null); // imports the latest stored scans; the summary still loads without it
-    const [s, b] = await Promise.all([
+    setThreatsError("");
+    const [s, b, tm] = await Promise.all([
       api.get("/governance/summary", { params: { status: "OPEN", project: projectId || undefined }, signal }).then((r) => r.data).catch((e) => { if (!signal.aborted) setSummaryError(errorText(e, "Findings summary unavailable.")); return null; }),
       api.get("/projects/summary", { signal }).then((r) => r.data).catch((e) => { if (!signal.aborted) setBoardError(errorText(e, "Project status unavailable.")); return null; }),
+      api.get("/threat-model/summary", { params: { project: projectId || undefined }, signal }).then((r) => r.data).catch((e) => { if (!signal.aborted) setThreatsError(errorText(e, "Threat model summary unavailable.")); return null; }),
     ]);
     if (signal.aborted) return;
-    setSummary(s); setBoard(b); setLoading(false);
+    setSummary(s); setBoard(b); setThreats(tm); setLoading(false);
   }, [projectId]);
 
   useEffect(() => {
@@ -104,7 +135,7 @@ export default function Dashboard() {
     <SelectionGate selection={selection} needProject={false}>
       {summaryError ? <ErrorState message={summaryError} onRetry={() => setRevision((n) => n + 1)} /> : null}
       {boardError ? <ErrorState message={boardError} onRetry={() => setRevision((n) => n + 1)} /> : null}
-      {loading && !board && !summary ? <Loading label="Loading security status…" rows={4} /> : rows.length || summary ? <DashboardView summary={summary} rows={rows} runs={runs} scoped={projectId} /> : <Empty title="Nothing to show" />}
+      {loading && !board && !summary ? <Loading label="Loading security status…" rows={4} /> : rows.length || summary ? <DashboardView summary={summary} rows={rows} runs={runs} scoped={projectId} threats={threats} threatsError={threatsError} /> : <Empty title="Nothing to show" />}
     </SelectionGate>
   </div>;
 }
