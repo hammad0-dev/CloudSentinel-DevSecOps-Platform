@@ -7,7 +7,7 @@ const { execFile } = require('node:child_process');
 const exec = require('node:util').promisify(execFile);
 const { projectNamespace, kubectlJson } = require('./kubectlJson');
 
-const context = () => process.env.KUBERNETES_MINIKUBE_CONTEXT || 'minikube';
+const context = () => require('./kubeTargets').minikubeViewContext();
 
 async function rawJson(apiPath) {
   const { stdout } = await exec('kubectl', ['--context', context(), '--request-timeout=5s', 'get', '--raw', apiPath], { timeout: 10000, maxBuffer: 4 * 1024 * 1024 });

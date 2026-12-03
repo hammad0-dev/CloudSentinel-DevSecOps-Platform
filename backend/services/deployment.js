@@ -21,6 +21,10 @@ const { assertDeploymentImage, renderManifestWithImage, validateDeploymentSecuri
 const { ensureProjectNamespace, getProjectNamespace } = require("./kubernetesNamespace");
 const { SERVICE_ACCOUNT, ensureProjectRbac } = require("./kubernetesRbac");
 const { serverDryRun } = require("./kubernetesPolicy");
+// Every kubectl / minikube call of the DAST test environment (and the IaC server dry-run) targets the Minikube
+// cluster explicitly (--context DAST_KUBE_CONTEXT, -p DAST_MINIKUBE_PROFILE); the kubectl current context is never
+// used or changed (services/kubeTargets.js).
+const kubeTargets = require("./kubeTargets");
 const { createImageIdentity } = require("./imageIdentity");
 const { scanContainerImage } = require("./imageVulnerabilityScan");
 const fileValidation = require("./fileValidation");
@@ -379,7 +383,7 @@ async function recordPolicyValidation(deploymentId, policyValidation) {
 
 // ─── Main deploy function ─────────────────────────────────────────────────────
 async function deployProject(projectId, userId, options = {}) {
-  const execute = options.runCmd || runCmd;
+  const execute = kubeTargets.dastRunner(options.runCmd || runCmd, options.env || process.env);
   let cloneDir = null;
   let generatedDir = null;
   let authorizedProject = false;
@@ -412,6 +416,9 @@ async function deployProject(projectId, userId, options = {}) {
       pipelineContextValidated = true;
     }
     const projectName = project.name || `project-${projectId}`;
+    // Fail early (no retry) when the DAST test cluster context is missing or does not answer, instead of a generic
+    // "deploy failed after 2 attempts" from the first kubectl call.
+    await kubeTargets.assertDastCluster(execute, undefined, options.env || process.env);
     const { namespace } = await ensureProjectNamespace(project.id, execute);
     const imageIdentity = (options.imageIdentityFactory || createImageIdentity)(project.id, {
       executionId: options.executionId,

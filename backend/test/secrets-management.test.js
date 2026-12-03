@@ -102,7 +102,7 @@ test("listing joins policies, computes statuses, never returns values, and state
   assert.ok(r.body.secrets.every(x => x.value === s.MASK && !("data" in x)));
   assert.equal(r.body.rotation.available, false);
   assert.match(r.body.rotation.text, /^Not available on this cluster: minikube has no External Secrets Operator/);
-  // Every kubectl call pins the expected context, except the current-context check itself.
+  // Every kubectl call pins the expected context, except the context listing itself (kubectl config get-contexts).
   assert.ok(k.calls.filter(a => a[0] !== "config").every(a => a[0] === "--context" && a[1] === "minikube"));
   assert.ok(k.calls.some(a => a.includes("secrets") && a.at(-1).startsWith("go-template=")));
   assert.ok(!k.calls.some(a => a.includes("-o") && a[a.indexOf("-o") + 1] === "json" && a.includes("secrets")), "secrets are never read as JSON");
@@ -117,7 +117,7 @@ test("with ESO installed the rotation card names the script and the refresh beha
 test("context mismatch, no namespace and missing migration are reported, not guessed", async () => {
   const mismatch = await s.projectSecrets(db(), owner, "24", { run: kube({ context: "eks-cloudsentinel" }).run, now: NOW });
   assert.equal(mismatch.body.status, "not_connected");
-  assert.match(mismatch.body.reason, /Current kube context is not minikube/);
+  assert.match(mismatch.body.reason, /The kube context minikube does not exist/);
   const none = await s.projectSecrets(db(), owner, "24", { run: kube({ namespaces: "" }).run, now: NOW });
   assert.equal(none.body.status, "not_deployed");
   const noTable = await s.projectSecrets(db({ policyError: missingTable }), owner, "24", { run: kube().run, now: NOW });

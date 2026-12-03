@@ -220,10 +220,13 @@ After the apply, click the SNS confirmation link in the email.
 ### 5.3 Cluster access and platform
 
 ```bash
-aws eks update-kubeconfig --region ap-south-1 --name cloudsentinel-eks --profile cloudsentinel-admin --alias eks-cloudsentinel
-kubectl config use-context minikube                 # update-kubeconfig switches the current context; switch back
-kubectl --context eks-cloudsentinel get nodes        # 2 Ready
+# Own kubeconfig file for EKS: the default kubeconfig and its current context (minikube) are never touched
+# (docs/kube-contexts.md). Every EKS command below names the file and the context.
+export EKS_KUBECONFIG=~/.kube/cloudsentinel-eks.yaml
+aws eks update-kubeconfig --region ap-south-1 --name cloudsentinel-eks --profile cloudsentinel-admin --alias eks-cloudsentinel --kubeconfig "$EKS_KUBECONFIG"
+KUBECONFIG="$EKS_KUBECONFIG" kubectl --context eks-cloudsentinel get nodes        # 2 Ready
 cd ~/CloudSentinel
+export KUBECONFIG="$EKS_KUBECONFIG:$HOME/.kube/config"   # this shell only; both install scripts pass --context / --kube-context
 k8s/eks/platform-install.sh eks-cloudsentinel "$(terraform -chdir=$HOME/cs-iac/terraform/environments/aws-demo output -raw eso_role_arn)"
 k8s/eks/monitoring-install.sh eks-cloudsentinel
 kubectl config current-context                       # must print minikube

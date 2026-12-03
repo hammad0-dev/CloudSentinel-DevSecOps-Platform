@@ -34,7 +34,7 @@ function kubeDestroyAdapter({ context, run = exec, kubectl = process.env.PROMOTE
   const k = (args, timeout = 60000) => {
     if (!/^[A-Za-z0-9._@:-]{1,100}$/.test(context || '')) return Promise.resolve({ code: 1, stdout: '', stderr: 'kube context not configured' });
     // EKS contexts authenticate through `aws eks get-token`, so the AWS CLI (~/.local/bin) and KUBECONFIG must be visible.
-    const env = { PATH: `${os.homedir()}/.local/bin:${process.env.PATH || '/usr/bin:/bin'}`, HOME: os.homedir(), ...(process.env.KUBECONFIG ? { KUBECONFIG: process.env.KUBECONFIG } : {}) };
+    const env = { PATH: `${os.homedir()}/.local/bin:${process.env.PATH || '/usr/bin:/bin'}`, HOME: os.homedir(), KUBECONFIG: require('../kubeTargets').kubeconfigFor(context) };
     return run(kubectl, ['--context', context, ...args], { env, timeout });
   };
   const guard = ns => { if (!NS.test(ns)) throw Object.assign(new Error('Only project namespaces can be removed'), { safe: true, status: 400 }); };

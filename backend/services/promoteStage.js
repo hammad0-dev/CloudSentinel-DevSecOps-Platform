@@ -222,7 +222,9 @@ function toolEnv(extra = {}) {
 
 // transform/mapNs exist for the Minikube stand-in test only (throw-away namespace); production uses the identity.
 function kubeAdapter(cfg, { run = exec, kubectl = process.env.PROMOTE_KUBECTL_BIN || 'kubectl', transform = y => y, mapNs = n => n } = {}) {
-  const k = (args, opts = {}) => run(kubectl, ['--context', cfg.context, ...args], { env: toolEnv(), ...opts });
+  // EKS: the context lives in its own kubeconfig file (services/kubeTargets.js); the current context is never used.
+  const kenv = () => toolEnv({ KUBECONFIG: require('./kubeTargets').kubeconfigFor(cfg.context) });
+  const k = (args, opts = {}) => run(kubectl, ['--context', cfg.context, ...args], { env: kenv(), ...opts });
   return {
     async reachable() { const r = await k(['get', '--raw=/readyz', '--request-timeout=10s'], { timeout: 20000 }); return r.code === 0 && /ok/.test(r.stdout); },
     async deployedImage(ns, name) {
@@ -265,7 +267,7 @@ function kubeAdapter(cfg, { run = exec, kubectl = process.env.PROMOTE_KUBECTL_BI
     },
     async health(ns, name, port, healthPath = '/') {
       const local = await freePort();
-      const child = spawn(kubectl, ['--context', cfg.context, '-n', mapNs(ns), 'port-forward', `deployment/${name}`, `${local}:${port}`, '--address', '127.0.0.1'], { env: toolEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(kubectl, ['--context', cfg.context, '-n', mapNs(ns), 'port-forward', `deployment/${name}`, `${local}:${port}`, '--address', '127.0.0.1'], { env: kenv(), stdio: ['ignore', 'pipe', 'pipe'] });
       try {
         await new Promise((resolve, reject) => {
           const t = setTimeout(() => reject(promoteError('port-forward did not start', 'PORT_FORWARD')), 20000);

@@ -408,7 +408,9 @@ Everything below creates billable AWS resources except the plans. Read `docs/eks
 bash scripts/eks-shared-plan.sh                      # refreshes local.tfvars, writes shared.tfplan (free)
 cd terraform/environments/aws-demo
 AWS_PROFILE=cloudsentinel-admin terraform apply shared.tfplan
-aws eks update-kubeconfig --region ap-south-1 --name cloudsentinel-eks --profile cloudsentinel-admin
+aws eks update-kubeconfig --region ap-south-1 --name cloudsentinel-eks --profile cloudsentinel-admin \
+  --alias eks-cloudsentinel --kubeconfig ~/.kube/cloudsentinel-eks.yaml   # own file: the current context is not changed
+export KUBECONFIG=~/.kube/cloudsentinel-eks.yaml:$HOME/.kube/config     # this shell only (docs/kube-contexts.md)
 k8s/eks/platform-install.sh <kube-context> <eso-role-arn>   # ESO + ClusterSecretStore, Kyverno + 7 policies
 k8s/eks/monitoring-install.sh <kube-context>                # kube-prometheus-stack, Loki, Alloy
 ```

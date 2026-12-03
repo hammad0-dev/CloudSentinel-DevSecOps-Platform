@@ -38,12 +38,12 @@ async function target(pool, userId, id, env = process.env) {
     const run = await pool.query("SELECT promote_result FROM pipeline_executions WHERE project_id=$1 AND promote_result IS NOT NULL ORDER BY id DESC LIMIT 1", [projectId]).catch(() => ({ rows: [] }));
     onEks = dep.rows[0]?.status === 'ACTIVE' || PROMOTED.has(run.rows[0]?.promote_result?.status);
   }
-  return { project, kind: onEks ? 'eks' : 'minikube', context: onEks ? context : (env.KUBERNETES_MINIKUBE_CONTEXT || 'minikube'), namespace };
+  return { project, kind: onEks ? 'eks' : 'minikube', context: onEks ? context : require('./kubeTargets').minikubeViewContext(env), namespace };
 }
 
 // Read-only kubectl on the EKS context. Only `get` (and `get --raw` of the metrics and Prometheus alert APIs).
 function eksReader({ context, run = exec, kubectl = process.env.PROMOTE_KUBECTL_BIN || 'kubectl' }) {
-  const env = { PATH: `${os.homedir()}/.local/bin:${process.env.PATH || '/usr/bin:/bin'}`, HOME: os.homedir(), ...(process.env.KUBECONFIG ? { KUBECONFIG: process.env.KUBECONFIG } : {}) };
+  const env = { PATH: `${os.homedir()}/.local/bin:${process.env.PATH || '/usr/bin:/bin'}`, HOME: os.homedir(), KUBECONFIG: require('./kubeTargets').kubeconfigFor(context) };
   const k = async args => {
     if (args[0] !== 'get') throw new Error('read only');
     const r = await run(kubectl, ['--context', context, '--request-timeout=10s', ...args], { env, timeout: 20000 });
