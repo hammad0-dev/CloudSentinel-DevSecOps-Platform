@@ -206,6 +206,42 @@ test('rotate on EKS with an ExternalSecret: Secrets Manager via the rotation scr
   assert.equal(bad.code, 502); assert.match(bad.body.error, /\[REDACTED\]/);
 });
 
+test('rotate: any ExternalSecret under the project\'s own prefix cloudsentinel/p-<id>/ is accepted; keys outside it are refused', async () => {
+  const withKey = (key, how = 'dataFrom') => ({ metadata: { name: 'p24-app-secrets' }, spec: { target: { name: 'p24-app-secrets' },
+    ...(how === 'dataFrom' ? { dataFrom: [{ extract: { key } }] } : { data: [{ secretKey: 'API_KEY', remoteRef: { key } }] }) } });
+  const ok = { code: 0, stdout: 'rotated: x\tv-1\n', stderr: '' };
+  for (const [key, how] of [['cloudsentinel/p-24/payments-api', 'dataFrom'], ['cloudsentinel/p-24/team/db_creds', 'data'], ['cloudsentinel/p-24/app', 'data'], ['cloudsentinel/p-24/Worker.v2', 'dataFrom']]) {
+    const scripts = [];
+    const r = await S.rotate(db({ eks: true }), owner, 24, 'p24-app-secrets', {}, deps(kube({ eks: true, externalSecret: withKey(key, how) }), { script: async a => { scripts.push(a); return ok; } }));
+    assert.equal(r.code, 200, key);
+    assert.equal(scripts[0][1], key, `${key} is passed to the rotation script unchanged`);
+  }
+  for (const key of ['cloudsentinel/p-99/app', 'cloudsentinel/p-240/app', 'cloudsentinel/p-2/app', 'cloudsentinel/p-24', 'cloudsentinel/p-24/', 'cloudsentinel/p-24/..', 'cloudsentinel/p-24/../p-99/app',
+    'cloudsentinel/p-24/*', 'cloudsentinel/shared', 'other/p-24/app', 'arn:aws:secretsmanager:ap-south-1:123456789012:secret:cloudsentinel/p-24/app-AbCdEf', `cloudsentinel/p-24/${'a/'.repeat(8)}b`, `cloudsentinel/p-24/${'a'.repeat(129)}`]) {
+    const scripts = [];
+    const r = await S.rotate(db({ eks: true }), owner, 24, 'p24-app-secrets', {}, deps(kube({ eks: true, externalSecret: withKey(key) }), { script: async a => { scripts.push(a); return ok; } }));
+    assert.equal(r.code, 409, key);
+    assert.match(r.body.error, /does not point to a Secrets Manager secret of this project \(cloudsentinel\/p-24\/\.\.\.\)/, key);
+    assert.deepEqual(scripts, [], `${key}: nothing rotated`);
+  }
+  // Two remote keys (even both inside the prefix) are still refused: one rotation targets exactly one secret.
+  const two = { metadata: { name: 'p24-app-secrets' }, spec: { target: { name: 'p24-app-secrets' }, dataFrom: [{ extract: { key: 'cloudsentinel/p-24/a' } }, { extract: { key: 'cloudsentinel/p-24/b' } }] } };
+  assert.equal((await S.rotate(db({ eks: true }), owner, 24, 'p24-app-secrets', {}, deps(kube({ eks: true, externalSecret: two })))).code, 409);
+});
+
+test('scripts/rotate-secret.sh applies the same prefix rule (dry run, no AWS call)', () => {
+  const { spawnSync } = require('node:child_process');
+  const script = require('node:path').join(__dirname, '../../scripts/rotate-secret.sh');
+  const run = id => spawnSync('bash', [script, '--secret-id', id, '--key', 'API_KEY', '--dry-run'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  for (const id of ['cloudsentinel/p-24/app', 'cloudsentinel/p-24/payments-api', 'cloudsentinel/p-24/team/db_creds']) {
+    const r = run(id);
+    assert.equal(r.status, 0, `${id}: ${r.stderr}`); assert.match(r.stdout, /^dry run: would call aws secretsmanager put-secret-value/);
+  }
+  for (const id of ['cloudsentinel/p-24', 'cloudsentinel/p-24/', 'cloudsentinel/p-24/..', 'cloudsentinel/p-24/*', 'cloudsentinel/shared', 'rds!db-1', `cloudsentinel/p-24/${'a/'.repeat(8)}b`])
+    assert.equal(run(id).status, 2, id);
+  assert.match(run('cloudsentinel/p-13/app').stderr, /project 13 is protected/);
+});
+
 test('writes are limited to the project namespace and the three rotation verbs', () => {
   assert.doesNotThrow(() => S.assertWrite(['rollout', 'restart', 'deployment/app', '-n', NS], NS));
   for (const args of [['delete', 'secret', 'x', '-n', NS], ['rollout', 'restart', 'deployment/app', '-n', 'kube-system'], ['patch', 'secret', 'x', '-p', '{}', '-n', NS], ['annotate', 'externalsecret', 'x', 'evil=1', '-n', NS]])
