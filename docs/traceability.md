@@ -221,3 +221,10 @@ Run: `cd backend && npm run test:ml`; services: `pytest services-ml/ml-sast/test
 | Module | FE | What | Implementation | Evidence |
 |---|---|---|---|---|
 | 1 | FE-1 | Deterministic post-model guard for CWE-89 (Python and JavaScript): constant or parameterized SQL is downgraded to INFO ("reviewed: constant / parameterized"); SQL built from variables or request data keeps the finding; model unchanged | `services-ml/ml-sast/sastml/sqlguard.py`, `services-ml/ml-sast/app.py` | `services-ml/ml-sast/tests/test_sqlguard.py`; before/after with ml-sast-v3 on the two-tier sample and two deliberately vulnerable apps (PR description) |
+
+### Explicit Kubernetes targets (`fix/explicit-kube-context`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 2, 6 | FE-5 | DAST test environment and IaC dry-run always target Minikube (`--context DAST_KUBE_CONTEXT`, `minikube -p`), with an early "DAST test cluster '<ctx>' is not reachable" check; no step uses or changes the kubectl current context | `backend/services/{kubeTargets,deployment}.js`, `scripts/{start-stack,run-ml-dast}.sh`, `docs/kube-contexts.md` | `backend/test/kube-targets.test.js` (real kubectl with an unreachable current context), `backend/test/deployment-rollout.test.js` |
+| 8, 10, 11 | FE-3 | EKS calls name `PROMOTE_KUBE_CONTEXT` and read their own kubeconfig file (`update-kubeconfig --alias --kubeconfig EKS_KUBECONFIG`); `use-context` removed; Minikube views look the context up by name | `backend/services/{autoDeploy/sharedEnv,promoteStage,autoDeploy/kube,clusterData,secretsService,secretsInventory,kubernetesInventory,threatDetection}.js` | `backend/test/kube-targets.test.js`, `backend/test/secrets-management.test.js` |

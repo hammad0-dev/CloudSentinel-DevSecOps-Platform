@@ -31,10 +31,11 @@ async function inventory(projectId,records,run=kubectl){
  const base={projectId,status:'not_deployed',clusterType:'Local Minikube',eks:'Not configured',observedAt:new Date().toISOString(),assessment:'Workload specification observations only; full security assessment not implemented'};
  if(!records.length)return base;
  try{
-  const expected=process.env.KUBERNETES_MINIKUBE_CONTEXT||'minikube';
-  const config=await run(['config','view','--minify','-o','json']);
-  const context=config.contexts?.find(c=>c.name===config['current-context']);
-  if(!context||context.name!==expected||context.context?.cluster!==expected)throw Error('Context mismatch');
+  // The expected context must EXIST and point at the cluster of the same name; the current context is never used.
+  const expected=require('./kubeTargets').minikubeViewContext();
+  const config=await run(['config','view','-o','json']);
+  const context=config.contexts?.find(c=>c.name===expected);
+  if(!context||context.context?.cluster!==expected)throw Error('Context missing');
   const get=(type,extra=[])=>run(['--context',expected,'--request-timeout=5s','get',type,...extra,'-o','json']);
   // Namespace mappings are verified from actual ownership labels, not inferred names.
   const ns=await get('namespaces',['-l',`${PROJECT_ID_LABEL}=${projectId},${MANAGED_BY_LABEL}=cloudsentinel`]);

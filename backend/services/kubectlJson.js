@@ -4,7 +4,7 @@ const {execFile}=require('node:child_process');
 const exec=require('node:util').promisify(execFile);
 const {getProjectNamespace,assertNamespaceOwnership}=require('./kubernetesNamespace');
 
-const context=()=>process.env.KUBERNETES_MINIKUBE_CONTEXT||'minikube';
+const context=()=>require('./kubeTargets').minikubeViewContext();
 
 async function kubectlJson(args){
  const {stdout}=await exec('kubectl',['--context',context(),'--request-timeout=5s',...args,'-o','json'],{timeout:10000,maxBuffer:8*1024*1024});

@@ -9,6 +9,7 @@
 # Usage:
 #   scripts/start-stack.sh            start whatever is not running
 #   scripts/start-stack.sh --restart  stop ml-sast, ml-dast and the backend first, then start everything
+#   scripts/start-stack.sh --restart-backend  stop only the backend, then start it again (ML services and Minikube untouched)
 #   scripts/start-stack.sh --status   report what is running and check the configuration (changes nothing)
 #
 # Paths. Code comes from the checkout this script is in (CS_ROOT = the directory above scripts/), so the
@@ -157,8 +158,8 @@ case "$MODE" in
     if [[ -z "$problems" ]]; then say "configuration: ready (a start or --restart would pass its checks)"
     else say "configuration: NOT ready"; while IFS= read -r p; do say "  - $p"; done <<< "$problems"; fi
     exit 0 ;;
-  --restart|start) ;;
-  *) die "usage: $0 [--restart|--status]" ;;
+  --restart|--restart-backend|start) ;;
+  *) die "usage: $0 [--restart|--restart-backend|--status]" ;;
 esac
 
 # ---- preflight ------------------------------------------------------------------------------------
@@ -173,6 +174,8 @@ if [[ "$MODE" == --restart ]]; then
   stop_port $BACKEND_PORT backend
   stop_port $SAST_PORT ml-sast
   stop_port $DAST_PORT ml-dast
+elif [[ "$MODE" == --restart-backend ]]; then
+  stop_port $BACKEND_PORT backend   # only the backend; Minikube, ml-sast and ml-dast keep running (skipped below)
 fi
 
 # ---- 1. Minikube ----------------------------------------------------------------------------------
@@ -182,8 +185,9 @@ else
   say "minikube: starting profile $MINIKUBE_PROFILE"
   minikube start -p "$MINIKUBE_PROFILE" || die "minikube start failed"
 fi
-kubectl config use-context "$MINIKUBE_PROFILE" >/dev/null || die "no kubectl context $MINIKUBE_PROFILE"
-wait_for "kubernetes API" 120 kubectl get --raw /readyz
+# The current kubectl context is never changed: every call names the Minikube context (docs/kube-contexts.md).
+kubectl config get-contexts -o name | grep -qx "$MINIKUBE_PROFILE" || die "no kubectl context $MINIKUBE_PROFILE"
+wait_for "kubernetes API" 120 kubectl --context "$MINIKUBE_PROFILE" get --raw /readyz
 say "minikube: ip $(minikube ip -p "$MINIKUBE_PROFILE")"
 
 # ---- 2. ml-sast v3 --------------------------------------------------------------------------------

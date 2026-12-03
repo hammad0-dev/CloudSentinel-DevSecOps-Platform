@@ -183,9 +183,10 @@ function evaluateRules({ events = [], k8s = null, now = Date.now(), rules = RULE
   return detections;
 }
 
-function kubectlJson(args, { run = execFile, timeoutMs = 15000 } = {}) {
+// Pod and Kyverno signals of the Minikube cluster, always with the explicit context (never the current one).
+function kubectlJson(args, { run = execFile, timeoutMs = 15000, context = require("./kubeTargets").minikubeViewContext() } = {}) {
   return new Promise((resolve, reject) => {
-    run("kubectl", args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
+    run("kubectl", ["--context", context, "--request-timeout=10s", ...args], { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
       if (err) return reject(err);
       try { resolve(JSON.parse(stdout)); } catch (e) { reject(e); }
     });

@@ -5,6 +5,9 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 NS=cloudsentinel-p-demo
+# Minikube context, explicit on every call (never the current context): KUBE_CONTEXT, else DAST_KUBE_CONTEXT, else minikube.
+CTX="${KUBE_CONTEXT:-${DAST_KUBE_CONTEXT:-minikube}}"
+kubectl(){ command kubectl --context "$CTX" "$@"; }
 step(){ printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
 step "Preflight"
