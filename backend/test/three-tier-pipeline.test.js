@@ -363,3 +363,32 @@ test('runForPipeline hands the per-component image IDs of the Deploy stage to Pr
     deps: { engine, kube, registry, config: cfg(), autoDeploy: false, audit: async () => {} } });
   assert.equal(r2.status, 'NEEDS_REVIEW');
 });
+
+// ---- writable paths on a read-only root filesystem ------------------------------------------------------------
+// nginx-unprivileged writes its pid file and client/proxy temp files under /tmp, and renders its templates into
+// /etc/nginx/conf.d: both must be writable emptyDir volumes (the root filesystem stays read-only).
+const mounts = yaml => [...yaml.matchAll(/- name: (\S+)\n\s+mountPath: (\S+)/g)].map(m => [m[1], m[2]]);
+const emptyDirs = yaml => [...yaml.matchAll(/- name: (\S+)\n\s+emptyDir: \{\}/g)].map(m => m[1]);
+
+test('frontend: /tmp and /etc/nginx/conf.d are both writable emptyDirs on a read-only root (Minikube and EKS); backend gets /tmp only', async () => {
+  const { classification } = await multi.detect(THREE);
+  const { frontend, backend } = by(classification);
+  const mini = multi.specsFor(classification, { projectId: 4, namespace: 'cloudsentinel-p-4', imageOf: c => `cloudsentinel-p4-${c.name}:t1`, generateK8sManifests });
+  const eks = {
+    frontend: generateEksManifests({ projectId: 60, component: frontend, outputs: outputs(60, 'frontend'), tag: SHA, backendHost: 'p60-backend', backendPort: backend.port }).yaml,
+    backend: generateEksManifests({ projectId: 60, component: backend, outputs: outputs(60, 'backend'), database: dbOut, tag: SHA, servicePort: backend.port }).yaml,
+  };
+  const views = { 'Minikube frontend': mini.find(s => s.c.name === 'frontend').deployment, 'EKS frontend': eks.frontend };
+  for (const [what, y] of Object.entries(views)) {
+    assert.match(y, /readOnlyRootFilesystem: true/, what);
+    const m = Object.fromEntries(mounts(y).map(([n, p]) => [p, n]));
+    assert.ok(m['/tmp'], `${what}: /tmp mounted`); assert.ok(m['/etc/nginx/conf.d'], `${what}: /etc/nginx/conf.d mounted`);
+    for (const p of ['/tmp', '/etc/nginx/conf.d']) assert.ok(emptyDirs(y).includes(m[p]), `${what}: ${p} is an emptyDir`);
+    const names = mounts(y).map(x => x[0]); assert.equal(new Set(names).size, names.length, `${what}: volume names are unique`);
+  }
+  for (const [what, y] of [['Minikube backend', mini.find(s => s.c.name === 'backend').deployment], ['EKS backend', eks.backend]]) {
+    const m = Object.fromEntries(mounts(y).map(([n, p]) => [p, n]));
+    assert.ok(m['/tmp'] && emptyDirs(y).includes(m['/tmp']), `${what}: /tmp writable (Node needs nothing more)`);
+    assert.equal(m['/etc/nginx/conf.d'], undefined, `${what}: no nginx mounts`);
+  }
+});
