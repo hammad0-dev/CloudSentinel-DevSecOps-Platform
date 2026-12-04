@@ -27,7 +27,7 @@ const fail = (message, status = 409, code = undefined) => Object.assign(new Erro
 const SHARED_DOWN = 'shared EKS environment not running';
 const OPEN = ['DEPLOYING', 'ACTIVE', 'DESTROYING', 'DESTROY_FAILED'];
 // Engine states in which a fresh analysis cannot discard anything (no plan awaiting approval, no infrastructure).
-const ANALYZABLE = ['NOT_STARTED', 'ANALYZED', 'CONFIRMED', 'MANUAL_REVIEW', 'STATIC_SITE', 'DESTROYED', undefined];
+const ANALYZABLE = ['NOT_STARTED', 'NOT_CONFIGURED', 'ANALYZED', 'CONFIRMED', 'MANUAL_REVIEW', 'STATIC_SITE', 'DESTROYED', undefined];
 const principalFor = ownerId => `auto-deploy:user-${ownerId}`;
 // Identity of a detected architecture: a change in it (tiers, components, database) needs a new confirmation.
 const architectureKey = c => `${c?.architecture || 'unknown'}|${(c?.components || []).map(x => x.name).sort().join(',')}|${c?.database || 'none'}`.slice(0, 300);
@@ -639,12 +639,20 @@ class AutoDeploy {
       await this.audit(project.id, { action: 'auto-promote', result: 'WAITING', reason: 'no passing run with a recorded commit and image; the next passing run promotes' });
       return null;
     }
-    const localImageId = await this.images.localId(run.image_tag).catch(() => null);
-    if (!localImageId) {
+    // A multi-component run (three-tier) records one image per component, comma separated: cloudsentinel-p<id>-<component>:<tag>.
+    const refs = String(run.image_tag).split(',').map(r => r.trim()).filter(Boolean);
+    const ids = await Promise.all(refs.map(r => this.images.localId(r).catch(() => null)));
+    const localImageId = ids[0];
+    if (!localImageId || ids.some(id => !id)) {
       await this.audit(project.id, { action: 'auto-promote', result: 'WAITING', executionId: run.id, reason: 'the image of the latest passing run is no longer present locally; the next passing run promotes' });
       return null;
     }
-    const result = await this.promote({ project, run, localImageId }).catch(e => ({ status: 'FAILED', reason: e.safe ? e.message : 'promote failed' }));
+    let imageIds;
+    if (refs.length > 1) {
+      imageIds = {};
+      refs.forEach((r, i) => { const m = /^cloudsentinel-p\d+-(frontend|backend):/.exec(r); if (m) imageIds[m[1]] = ids[i]; });
+    }
+    const result = await this.promote({ project, run, localImageId, ...(imageIds ? { imageIds } : {}) }).catch(e => ({ status: 'FAILED', reason: e.safe ? e.message : 'promote failed' }));
     await this.audit(project.id, { action: 'auto-promote', result: result?.status || 'UNKNOWN', executionId: run.id });
     return result;
   }

@@ -18,7 +18,8 @@ function fakeEngine({ failPlan = null, failApply = false, failDestroy = false, g
   const calls = [], audit = [], data = {};
   const rec = (name, ...args) => calls.push({ name, args });
   const fail = (m, status = 409) => Object.assign(new Error(m), { safe: true, status });
-  const get = id => (data[id] ||= { projectId: id, status: 'NOT_STARTED' });
+  // A never-analyzed project is NOT_CONFIGURED, exactly what the real engine (Planner.get) reports without metadata.json.
+  const get = id => (data[id] ||= { projectId: id, status: 'NOT_CONFIGURED' });
   return {
     calls, audit, data, gateState: gate,
     gate() { return this.gateState; },
@@ -96,7 +97,7 @@ function setup({ env = {}, engine = fakeEngine(), kube = fakeKube(), executions,
       mailer: new Mailer({ config: cfg, store, transport, now: clock.now }),
       links: new Links({ store, key: linkKey({ JWT_SECRET: 'unit-test-secret-0123456789abcdef' }), now: clock.now }),
       images: { localId: async ref => (imagePresent && ref ? IMAGE : null) },
-      promote: async ({ project, run, localImageId }) => { promotes.push({ projectId: project.id, executionId: run.id, localImageId }); return { status: 'PROMOTED' }; },
+      promote: async ({ project, run, localImageId, imageIds }) => { promotes.push({ projectId: project.id, executionId: run.id, localImageId, ...(imageIds ? { imageIds } : {}) }); return { status: 'PROMOTED' }; },
       background: fn => { const p = fn(); s.jobs.push(p); s.lastJob = p; },
       ...(typeof deps === 'function' ? deps({ cfg, store, kube, clock }) : deps),
     });

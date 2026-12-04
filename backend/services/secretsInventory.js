@@ -2,7 +2,7 @@
 // Module 9 / SRS FR-20: Secrets Management screen, metadata only.
 //
 // Lists the Kubernetes Secrets in a project's CloudSentinel-owned namespaces on the configured kube context
-// (KUBERNETES_MINIKUBE_CONTEXT, default minikube; the current context must match). Secret VALUES never reach this
+// (KUBERNETES_MINIKUBE_CONTEXT, else DAST_KUBE_CONTEXT, default minikube; it must exist, the current context is never used). Secret VALUES never reach this
 // process: kubectl prints a go-template that emits only name, type, timestamps, owner kinds, labels and the NUMBER
 // of data keys (one "." per key). Annotations are never read (kubectl's last-applied-configuration annotation can
 // contain the data). Policies (rotation days, expiry date) come from the secret_policies table (migration 025).
@@ -17,7 +17,7 @@ const MASK = '••••••••';
 const DAY = 24 * 60 * 60 * 1000;
 const NAME_RE = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/;
 const ESO_LABEL = 'reconcile.external-secrets.io/created-by';
-const expectedContext = () => process.env.KUBERNETES_MINIKUBE_CONTEXT || 'minikube';
+const expectedContext = () => require('./kubeTargets').minikubeViewContext();
 const warnDays = (env = process.env) => { const n = Number.parseInt(env.SECRETS_EXPIRY_WARN_DAYS || '', 10); return Number.isInteger(n) && n >= 0 && n <= 365 ? n : 14; };
 
 // One line per secret, tab-separated. "." per data key: the key names and values are not printed.
@@ -94,11 +94,11 @@ function rotationStatus(rotationDays, lastChangedAt, now = new Date()) {
   return { status: 'WITHIN_POLICY', ageDays: age, text: `Next rotation due in ${dueIn} day(s) (every ${rotationDays} days)` };
 }
 
-// Owned namespaces on the expected context; throws when the context does not match or ownership is unverifiable.
+// Owned namespaces on the expected context; throws when that context does not exist or ownership is unverifiable.
 async function ownedNamespaces(projectId, run) {
   const ctx = expectedContext();
-  const current = String(await run(['config', 'current-context'])).trim();
-  if (current !== ctx) throw Object.assign(Error('Context mismatch'), { code: 'CONTEXT_MISMATCH', current });
+  const contexts = String(await run(['config', 'get-contexts', '-o', 'name'])).split('\n').map(s => s.trim());
+  if (!contexts.includes(ctx)) throw Object.assign(Error('Context missing'), { code: 'CONTEXT_MISSING' });
   const raw = await run(['--context', ctx, '--request-timeout=5s', 'get', 'namespaces', '-l', `${PROJECT_ID_LABEL}=${projectId},${MANAGED_BY_LABEL}=cloudsentinel`, '-o', 'jsonpath={range .items[*]}{.metadata.name}{"\\n"}{end}']);
   const names = String(raw).split('\n').map(s => s.trim()).filter(Boolean);
   if (names.length > 20 || names.some(n => n !== getProjectNamespace(projectId))) throw Error('Namespace ownership unverifiable');
@@ -121,7 +121,7 @@ async function esoInstalled(ctx, run) {
 
 // Rotation is not a button: nothing on this stack can rotate a secret value safely from the UI.
 function rotationGuide(projectId, esoPresent, ctx) {
-  const command = `scripts/rotate-secret.sh --secret-id cloudsentinel/p-${projectId}/<app|frontend|backend> --key <KEY>`;
+  const command = `scripts/rotate-secret.sh --secret-id cloudsentinel/p-${projectId}/<name> --key <KEY>`;
   return esoPresent
     ? { available: true, command, text: `External Secrets Operator is installed on ${ctx}. Run ${command} against a configured AWS Secrets Manager target; ExternalSecret-managed secrets pick up the new version within their refreshInterval (mounted files without a redeploy, environment variables after a pod restart).` }
     : { available: false, command, text: `Not available on this cluster: ${ctx} has no External Secrets Operator, so no secret here is synced from AWS Secrets Manager. scripts/rotate-secret.sh rotates AWS Secrets Manager secrets; run it against a configured target (an EKS cluster with ESO). The UI does not rotate secrets.` };
@@ -149,7 +149,7 @@ async function projectSecrets(pool, user, id, { run = kubectl, now = new Date() 
   try { listing = await listSecrets(a.projectId, run); }
   catch (e) {
     return { code: 200, body: { ...base, status: 'not_connected', secrets: [], rotation: rotationGuide(a.projectId, false, expectedContext()),
-      reason: e.code === 'CONTEXT_MISMATCH' ? `Current kube context is not ${expectedContext()}` : `Kubernetes unavailable on ${expectedContext()} or namespace ownership unverifiable` } };
+      reason: e.code === 'CONTEXT_MISSING' ? `The kube context ${expectedContext()} does not exist` : `Kubernetes unavailable on ${expectedContext()} or namespace ownership unverifiable` } };
   }
   const policies = await loadPolicies(pool, a.projectId);
   const secrets = listing.secrets.map(s => {

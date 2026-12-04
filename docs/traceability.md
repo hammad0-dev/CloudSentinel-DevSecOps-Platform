@@ -209,6 +209,11 @@ Run: `cd backend && npm run test:ml`; services: `pytest services-ml/ml-sast/test
 | 5 | FE-3, FE-5 (Modules 8, 11) | AWS sign-in checked per profile before creation, destroy and deploy; friendly "aws login --profile" text on the status API and by email; resume from the failed step; destroys retried after sign-in | `backend/services/autoDeploy/{awsLogin,sharedEnv,service,config,index}.js` | `backend/test/shared-env-safety.test.js` |
 | 6 | FE-2 (Module 11) | `cloudtrail:LookupEvents` (read-only) for `CLOUDTRAIL_ALERTS=on` in the dev policy, under the 6144-character limit | `terraform/docs/policies/cloudsentinel-dev-container.json` | `backend/test/shared-env-safety.test.js` |
 | 7 | FE-3, FE-5 (Modules 2, 8) | Creation progress list (plan, checks, apply, platform install, deploy, load balancer) with the current step on the Cloud and CI/CD pages | `backend/services/autoDeploy/service.js` (progressOf), `frontend/src/components/DeployProgress.jsx`, `frontend/src/utils/autoDeploy.js`, `frontend/src/pages/CICDPipeline.jsx`, `frontend/src/components/AutoDeployPanel.jsx` | `frontend/tests/deploy-progress-render.test.cjs`, `frontend/test/redesign.spec.js`, `frontend/src/utils/autoDeploy.test.js` |
+
+### Account settings (Module 1, `feat/account-settings`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
 | 1 | FE-x; email preference: 11 FE-3 | Account settings for a single account holder: profile (name, job title, company, location, IANA timezone used for times in deployment emails, sign-in method shown), change password (bcrypt check, registration password rules on the server, 5 wrong attempts per 15 min, 400 not 401), log out, and the emails really sent with one optional kind (pipeline results; confirmation, deployment, destroy and cost emails always sent). Fake Team, Billing, API keys, 2FA and session list removed. The same password rules are enforced by the server on register, reset and change password, and the reset form shows the checklist. Migration 032 | `backend/migrations/032_account_settings.sql`, `backend/scripts/migrate-account.js`, `backend/routes/auth.js` (`PATCH /profile`, `POST /change-password`, `GET /notifications`), `backend/services/passwordPolicy.js`, `backend/services/autoDeploy/{service,store,emails}.js` (`notifyOwner` preference and timezone), `frontend/src/pages/ProfileSettings.jsx`, `frontend/src/pages/ResetPassword.jsx`, `frontend/src/utils/passwordRules.js`, `frontend/src/context/AuthContext.jsx` (`updateUser`) | `backend/test/account-settings.test.js`, `backend/test/account-settings.integration.test.js` (`npm run test:account:db`), `frontend/test/settings.spec.js` |
 
 ### Threat modeling and attack surface analysis (Module 3, `feat/threat-modeling`)
@@ -237,3 +242,30 @@ and limitations: `docs/threat-modeling.md`. Backend tests: `cd backend && npm ru
 | 3 | FR-11.3 | Specific, actionable mitigation steps and mapped controls in the detail | `frontend/src/pages/ThreatModel.jsx` (`ThreatDetail`) | `frontend/test/threat-model.spec.js` |
 | 3 | FR-11.4 | Each threat in at least one STRIDE category (rule filtering + `threats_stride_check`) | `backend/services/threatModel/stride.js`, `backend/migrations/033_threat_model.sql` | `backend/test/threat-model.test.js`, `backend/test/threat-model.integration.test.js` ("migration 033 refuses invalid rows") |
 | 3 | FR-11.5 | Browse threats: previous / next through the filtered list and the arrow keys; Escape closes | `frontend/src/pages/ThreatModel.jsx` (`ThreatDetail`), `frontend/src/utils/threatModel.js` (`neighbours`) | `frontend/test/threat-model.spec.js` ("…previous / next and arrow keys", "detail navigation follows the filtered list") |
+
+### Secret rotation: any secret under the project prefix (`fix/secret-rotate-prefix`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 9 | FE-4 | Rotate accepts an ExternalSecret whose remote key is any Secrets Manager secret under the project's own prefix `cloudsentinel/p-<id>/` (not only `app` / `frontend` / `backend`, so secrets made with "Add secret" rotate too); keys of other projects, `..`, wildcards, ARNs, RDS-managed `rds!db-*` and more than one remote key stay refused; the script applies the same rule | `backend/services/secretsService.js` (SM_ID), `scripts/rotate-secret.sh`, `backend/services/secretsInventory.js` | `backend/test/secrets-service.test.js` |
+
+### ML SAST: CWE-89 guard (`fix/sast-cwe89-guard`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 1 | FE-1 | Deterministic post-model guard for CWE-89 (Python and JavaScript): constant or parameterized SQL is downgraded to INFO ("reviewed: constant / parameterized"); SQL built from variables or request data keeps the finding; model unchanged | `services-ml/ml-sast/sastml/sqlguard.py`, `services-ml/ml-sast/app.py` | `services-ml/ml-sast/tests/test_sqlguard.py`; before/after with ml-sast-v3 on the two-tier sample and two deliberately vulnerable apps (PR description) |
+
+### Explicit Kubernetes targets (`fix/explicit-kube-context`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 2, 6 | FE-5 | DAST test environment and IaC dry-run always target Minikube (`--context DAST_KUBE_CONTEXT`, `minikube -p`), with an early "DAST test cluster '<ctx>' is not reachable" check; no step uses or changes the kubectl current context | `backend/services/{kubeTargets,deployment}.js`, `scripts/{start-stack,run-ml-dast}.sh`, `docs/kube-contexts.md` | `backend/test/kube-targets.test.js` (real kubectl with an unreachable current context), `backend/test/deployment-rollout.test.js` |
+| 8, 10, 11 | FE-3 | EKS calls name `PROMOTE_KUBE_CONTEXT` and read their own kubeconfig file (`update-kubeconfig --alias --kubeconfig EKS_KUBECONFIG`); `use-context` removed; Minikube views look the context up by name | `backend/services/{autoDeploy/sharedEnv,promoteStage,autoDeploy/kube,clusterData,secretsService,secretsInventory,kubernetesInventory,threatDetection}.js` | `backend/test/kube-targets.test.js`, `backend/test/secrets-management.test.js` |
+
+### Three-tier, one image per component (`feat/three-tier-pipeline`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 8 | FE-3 | A repository with `frontend/` (nginx, static files, own Dockerfile, no package.json) and `backend/` is detected as three-tier (frontend + backend + RDS), built as one image per component from its own folder, deployed to Minikube (backend ClusterIP, frontend NodePort, `BACKEND_URL` with the backend port) and promoted to EKS one image per component (frontend LoadBalancer, backend ClusterIP, per-component `/health`); single-image repositories (root Dockerfile) are unchanged | `backend/services/eksWorkload.js` (`unitsFrom`, `healthPathFor`), `backend/services/multiComponentDeploy.js`, `backend/services/deployment.js`, `backend/services/eksManifests.js`, `backend/services/eksWorkloadEngine.js`, `backend/services/promoteStage.js`, `backend/routes/iac.js`, `docs/three-tier.md` | `backend/test/three-tier-pipeline.test.js`, `test-fixtures/cloudsentinel-test-three-tier-docker/` |
+| 10 | FE-2 | Trivy image gate on every component image; any blocked or failed scan fails the run (all scans recorded); nginx frontend runs non-root with a read-only root filesystem (writable `conf.d` only when it renders nginx templates) | `backend/services/multiComponentDeploy.js`, `backend/services/deployment.js` (`generateK8sManifests`) | `backend/test/three-tier-pipeline.test.js` |
+| 8 | FE-3 | Auto deploy: a never-analyzed project (engine state `NOT_CONFIGURED`) can be confirmed; the confirmation email is sent for it too | `backend/services/autoDeploy/service.js` (`ANALYZABLE`) | `backend/test/auto-deploy-confirm.test.js` |

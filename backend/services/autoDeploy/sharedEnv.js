@@ -6,7 +6,7 @@
 //   preflight (var files incl. local.tfvars, AWS sign-in of the admin profile, cluster missing vs. unreachable) ->
 //   plan (init, validate, plan -out, show -json) -> checks (Trivy IaC gate, plan policy: create only, exactly the
 //   resource types of the shared stack, cloudsentinel names, count) -> apply of exactly that plan file (inside the
-//   kill-switch lease) -> platform (kubeconfig context, platform-install.sh, monitoring-install.sh) -> wait until the
+//   kill-switch lease) -> platform (EKS kubeconfig file with the context alias, platform-install.sh, monitoring-install.sh) -> wait until the
 //   API answers -> READY
 //
 // - Preflight problems (local.tfvars missing, sign-in expired, cluster exists but its API does not answer from this
@@ -27,6 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { loginProblem } = require('./awsLogin');
+const { eksKubeconfigFile } = require('../kubeTargets');
 
 const fail = (message, status = 409, code = undefined) => Object.assign(new Error(message), { safe: true, status, ...(code ? { code } : {}) });
 const PHASES = ['plan', 'checks', 'apply', 'platform', 'wait'];
@@ -244,10 +245,14 @@ class SharedEnvironment {
 // reviewed exceptions are inline #trivy:ignore comments on module "eks" (main.tf, docs/eks-cost-gate.md).
 const TRIVY_ARGS = ['config', '--quiet', '--severity', 'HIGH,CRITICAL', '--skip-dirs', '.terraform/modules/*/examples', '--exit-code', '1', '.'];
 
-function sharedRunner({ tfDir, varFiles = [], profile, kubeContext, alertEmailFile, repoRoot, run, tools, redact = s => s, clusterName = process.env.EKS_CLUSTER_NAME || 'cloudsentinel-eks' }) {
+// kubeconfig: `aws eks update-kubeconfig` writes the EKS context (--alias kubeContext) into its OWN file
+// (EKS_KUBECONFIG, services/kubeTargets.js), never into the user's kubeconfig, so the current context of the default
+// kubeconfig is never changed. Every EKS kubectl / helm call names --context / --kube-context explicitly.
+function sharedRunner({ tfDir, varFiles = [], profile, kubeContext, alertEmailFile, repoRoot, run, tools, redact = s => s, clusterName = process.env.EKS_CLUSTER_NAME || 'cloudsentinel-eks',
+  eksKubeconfig = eksKubeconfigFile(), kubeconfigFor = context => require('../kubeTargets').kubeconfigFor(context) }) {
   const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
   const env = () => {
-    const e = { PATH: `${process.env.HOME}/.local/bin:/usr/bin:/bin:/snap/bin`, HOME: process.env.HOME, AWS_PROFILE: profile, AWS_REGION: 'ap-south-1', AWS_DEFAULT_REGION: 'ap-south-1', AWS_PAGER: '', TF_IN_AUTOMATION: 'true', TF_INPUT: '0', CHECKPOINT_DISABLE: '1', ...(process.env.KUBECONFIG ? { KUBECONFIG: process.env.KUBECONFIG } : {}) };
+    const e = { PATH: `${process.env.HOME}/.local/bin:/usr/bin:/bin:/snap/bin`, HOME: process.env.HOME, AWS_PROFILE: profile, AWS_REGION: 'ap-south-1', AWS_DEFAULT_REGION: 'ap-south-1', AWS_PAGER: '', TF_IN_AUTOMATION: 'true', TF_INPUT: '0', CHECKPOINT_DISABLE: '1', KUBECONFIG: kubeconfigFor(kubeContext) };
     try { const a = fs.readFileSync(alertEmailFile, 'utf8').split('\n')[0].trim(); if (a) e.TF_VAR_alert_email = a; } catch { /* optional */ }
     return e;
   };
@@ -303,12 +308,11 @@ function sharedRunner({ tfDir, varFiles = [], profile, kubeContext, alertEmailFi
       fs.rmSync(file, { force: true });
     },
     async platform() {
-      await step('kubeconfig', tools.aws, ['eks', 'update-kubeconfig', '--region', 'ap-south-1', '--name', clusterName, '--alias', kubeContext]);
-      await step('restore the default context', 'kubectl', ['config', 'use-context', 'minikube']);
+      fs.mkdirSync(path.dirname(eksKubeconfig), { recursive: true, mode: 0o700 });
+      await step('kubeconfig', tools.aws, ['eks', 'update-kubeconfig', '--region', 'ap-south-1', '--name', clusterName, '--alias', kubeContext, '--kubeconfig', eksKubeconfig]);
       const role = (await step('terraform output', tools.terraform, ['output', '-raw', 'eso_role_arn'])).stdout.trim();
       await step('platform install', 'bash', [path.join(repoRoot, 'k8s/eks/platform-install.sh'), kubeContext, role], { cwd: repoRoot, timeout: 1800000 });
       await step('monitoring install', 'bash', [path.join(repoRoot, 'k8s/eks/monitoring-install.sh'), kubeContext], { cwd: repoRoot, timeout: 1800000 });
-      await step('restore the default context', 'kubectl', ['config', 'use-context', 'minikube']);
     },
     async destroyPlan() {
       await step('terraform plan -destroy', tools.terraform, ['plan', '-destroy', '-input=false', '-no-color', '-out', 'shared-destroy.tfplan', ...vars], { timeout: 900000 });

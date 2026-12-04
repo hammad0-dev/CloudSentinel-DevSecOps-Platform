@@ -22,7 +22,12 @@ const NAME_RE = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/;
 const TYPE_RE = /^[A-Za-z0-9./_-]{1,100}$/;
 const KEY_RE = /^[A-Za-z0-9._-]{1,253}$/;
 const AWS_KEY_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
-const SM_ID = id => new RegExp(`^cloudsentinel/p-${id}/(app|frontend|backend)$`);
+// A Secrets Manager name under this project's own prefix cloudsentinel/p-<id>/ (any secret of the project, not only
+// app / frontend / backend). Segments start with [A-Za-z0-9_+=@-], so "." / ".." / "*" / "!" (RDS-managed rds!db-*)
+// and ARNs never match; at most 8 segments and 512 characters (the Secrets Manager name limit). Same rule as
+// scripts/rotate-secret.sh.
+const SM_SEGMENT = '[A-Za-z0-9_+=@-][A-Za-z0-9_+=.@-]{0,127}';
+const SM_ID = id => ({ test: v => typeof v === 'string' && v.length <= 512 && new RegExp(`^cloudsentinel/p-${id}/${SM_SEGMENT}(/${SM_SEGMENT}){0,7}$`).test(v) });
 const PROTECTED = new Set([11, 13, 17]); // same as scripts/rotate-secret.sh
 const NOT_ROTATABLE = {
   'kubernetes.io/service-account-token': 'Kubernetes manages service account tokens',
@@ -61,7 +66,7 @@ const readOnly = a => fail(403, 'Read-only access: only the project owner or a p
 function defaultKubectl() {
   const { exec } = require('./promoteStage');
   const os = require('node:os');
-  const env = { PATH: `${os.homedir()}/.local/bin:${process.env.PATH || '/usr/bin:/bin'}`, HOME: os.homedir(), ...(process.env.KUBECONFIG ? { KUBECONFIG: process.env.KUBECONFIG } : {}) };
+  const baseEnv = { PATH: `${os.homedir()}/.local/bin:${process.env.PATH || '/usr/bin:/bin'}`, HOME: os.homedir() };
   const bin = process.env.PROMOTE_KUBECTL_BIN || 'kubectl';
   return async (context, args, { input } = {}) => {
     // kubectl cannot open /dev/stdin when Node's stdin is a socket (ENXIO), so the patch goes through a private file
@@ -76,6 +81,7 @@ function defaultKubectl() {
       argv = args.map(a => (a === '/dev/stdin' ? file : a));
     }
     try {
+      const env = { ...baseEnv, KUBECONFIG: require('./kubeTargets').kubeconfigFor(context || '') };
       const r = await exec(bin, context ? ['--context', context, '--request-timeout=10s', ...argv] : argv, { env, input: dir ? undefined : input, timeout: 30000 });
       if (r.code !== 0) throw Object.assign(new Error(String(r.stderr || 'kubectl failed').replace(/[A-Za-z0-9+/=]{32,}/g, '[REDACTED]').slice(0, 300)), { stderr: r.stderr });
       return r.stdout;
@@ -96,7 +102,7 @@ function assertWrite(args, ns) {
 // ---- where the project runs, and its secrets -------------------------------------------------------------------
 async function locate(pool, a, deps) {
   const t = await cluster.target(pool, a.ownerId, a.projectId, deps.env);
-  if (t.code) return { kind: 'minikube', context: deps.env.KUBERNETES_MINIKUBE_CONTEXT || 'minikube', namespace: NS(a.projectId), project: { id: a.projectId } };
+  if (t.code) return { kind: 'minikube', context: require('./kubeTargets').minikubeViewContext(deps.env), namespace: NS(a.projectId), project: { id: a.projectId } };
   return t;
 }
 const readerFor = (t, deps) => ({ text: args => deps.kubectl(t.context, args), json: async args => JSON.parse(await deps.kubectl(t.context, [...args, '-o', 'json'])) });
@@ -111,7 +117,7 @@ async function readSecrets(pool, t, deps) {
     const listing = await inv.listSecrets(t.project.id, args => deps.kubectl(null, args));
     return { status: listing.namespaces.length ? 'observed' : 'not_deployed', context: listing.context, namespaces: listing.namespaces, secrets: listing.secrets };
   } catch (e) {
-    return { status: 'not_connected', context: t.context, namespaces: [], secrets: [], reason: e.code === 'CONTEXT_MISMATCH' ? `Current kube context is not ${t.context}` : `Kubernetes unavailable on ${t.context} or namespace ownership unverifiable` };
+    return { status: 'not_connected', context: t.context, namespaces: [], secrets: [], reason: e.code === 'CONTEXT_MISSING' ? `The kube context ${t.context} does not exist` : `Kubernetes unavailable on ${t.context} or namespace ownership unverifiable` };
   }
 }
 
@@ -316,7 +322,7 @@ async function rotate(pool, user, id, name, body, given) {
     const remote = [...(external.spec?.dataFrom || []).map(d => d.extract?.key), ...(external.spec?.data || []).map(d => d.remoteRef?.key)].filter(Boolean);
     if (remote.some(k => /rds!db-/.test(k))) return fail(409, 'This secret is the RDS-managed database password; rotate it in Amazon RDS');
     const secretId = remote[0];
-    if (remote.length !== 1 || !SM_ID(a.projectId).test(secretId || '')) return fail(409, 'The ExternalSecret does not point to this project\'s own Secrets Manager secret');
+    if (remote.length !== 1 || !SM_ID(a.projectId).test(secretId || '')) return fail(409, `The ExternalSecret does not point to a Secrets Manager secret of this project (cloudsentinel/p-${a.projectId}/...)`);
     if (keys.some(k => !AWS_KEY_RE.test(k))) return fail(409, 'Key names must be upper-case environment variable names to rotate in Secrets Manager');
     const profile = /^[A-Za-z0-9_-]{1,64}$/.test(deps.env.SECRETS_ROTATE_AWS_PROFILE || '') ? deps.env.SECRETS_ROTATE_AWS_PROFILE : 'cloudsentinel-dev';
     const r = await deps.script(['--secret-id', secretId, ...keys.flatMap(k => ['--key', k]), '--profile', profile]);

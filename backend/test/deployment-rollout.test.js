@@ -28,7 +28,7 @@ function setup(overrides = {}) {
   const REPLICASETS = JSON.stringify({items:[
     {metadata:{name:"demo-oldhash5",labels:{app:"demo","pod-template-hash":"oldhash5"},annotations:{"deployment.kubernetes.io/revision":"2"},ownerReferences:[{kind:"Deployment",uid:"dep-uid-1"}]}},
     {metadata:{name:"demo-newhash7",labels:{app:"demo","pod-template-hash":"newhash7"},annotations:{"deployment.kubernetes.io/revision":"3"},ownerReferences:[{kind:"Deployment",uid:"dep-uid-1"}]}}]});
-  const baseRunCmd = async label => label === "git source commit" ? "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" : label === "docker image inspect" ? "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" : label === "trivy image scan" ? JSON.stringify({Results:[]}) : label === "kubectl get replicasets" ? REPLICASETS : label === "kubectl get deployed pods" ? JSON.stringify({items:[{metadata:{labels:{app:"demo","pod-template-hash":"newhash7"}},spec:{containers:[{name:"demo",image:"cloudsentinel-p4:manual-attempt-1-loyw3v28-abcdef123456"}]},status:{phase:"Running",containerStatuses:[{name:"demo",ready:true,imageID:"docker://sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}}]}) : label === "kubectl get namespace" ? namespaceObject : label === "kubectl security dry-run" ? JSON.stringify({kind:"List",items:[deploymentObject]}) : label === "kubectl get deployment" ? healthy : label === "kubectl get service" ? service : label === "minikube ip" ? "192.168.49.2" : "ok";
+  const baseRunCmd = async label => label === "git source commit" ? "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" : label === "docker image inspect" ? "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" : label === "trivy image scan" ? JSON.stringify({Results:[]}) : label === "kubectl get replicasets" ? REPLICASETS : label === "kubectl get deployed pods" ? JSON.stringify({items:[{metadata:{labels:{app:"demo","pod-template-hash":"newhash7"}},spec:{containers:[{name:"demo",image:"cloudsentinel-p4:manual-attempt-1-loyw3v28-abcdef123456"}]},status:{phase:"Running",containerStatuses:[{name:"demo",ready:true,imageID:"docker://sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}}]}) : label === "kubectl get namespace" ? namespaceObject : label === "kubectl security dry-run" ? JSON.stringify({kind:"List",items:[deploymentObject]}) : label === "kubectl get deployment" ? healthy : label === "kubectl get service" ? service : label === "minikube ip" ? "192.168.49.2" : label === "kubectl config get-contexts" ? "eks-cloudsentinel\nminikube" : "ok";
   const runCmd = async (...args) => { if (overrides.runCmd) { const value = await overrides.runCmd(...args); if (value !== undefined) return value; } return baseRunCmd(...args); };
   return {deployProject,queries,runCmd,deploymentObject};
 }
@@ -155,7 +155,7 @@ test("direct NodePort discovery uses Minikube IP and never invokes minikube serv
   const c = setup({ runCmd: async (label, command, args) => { calls.push({label, command, args}); return undefined; } });
   const result = await c.deployProject(4, 9, { runCmd: c.runCmd });
   assert.equal(result.stagingUrl, "http://192.168.49.2:30123");
-  assert.ok(calls.some(call => call.label === "minikube ip" && call.args.length === 1 && call.args[0] === "ip"));
+  assert.ok(calls.some(call => call.label === "minikube ip" && JSON.stringify(call.args) === JSON.stringify(["-p", "minikube", "ip"])), "explicit Minikube profile");
   assert.equal(calls.some(call => call.label === "minikube service url"), false);
 });
 
@@ -343,3 +343,33 @@ test("missing files are generated and recorded as generated (Terraform: none for
   await plain.deployProject(4, 9, { runCmd: plain.runCmd, executionId: 57 }).catch(() => {});
   assert.deepEqual(JSON.parse(plain.queries.find(q => q.sql.includes("SET file_sources")).params[0]), { dockerfile: "generated", manifests: "generated", terraform: "none" });
 });
+
+// Explicit DAST cluster targeting (services/kubeTargets.js): the early check runs before any cluster step, and every
+// kubectl / minikube call names the target, whatever the current context is.
+test("DAST test cluster missing: fails before any cluster step with a clear, non-retryable error", async () => {
+  const labels = [];
+  const c = setup({ runCmd: async label => { labels.push(label); return label === "kubectl config get-contexts" ? "eks-cloudsentinel\n" : undefined; } });
+  await assert.rejects(c.deployProject(4, 9, { runCmd: c.runCmd }), error => error.nonRetryable === true && error.code === "DAST_CLUSTER_CONTEXT_MISSING"
+    && /^DAST test cluster 'minikube' is not reachable: there is no kubectl context named 'minikube'/.test(error.message));
+  assert.deepEqual(labels.filter(l => /^(kubectl|minikube)/.test(l)), ["kubectl config get-contexts"]);
+});
+
+test("DAST test cluster does not answer: clear message from kubectl --context minikube get ns", async () => {
+  const c = setup({ runCmd: async label => { if (label === "kubectl get ns") throw new Error("kubectl get ns failed (exit 1): You must be logged in to the server (Unauthorized)"); return undefined; } });
+  await assert.rejects(c.deployProject(4, 9, { runCmd: c.runCmd }), error => error.code === "DAST_CLUSTER_UNREACHABLE" && error.nonRetryable === true
+    && /DAST test cluster 'minikube' is not reachable: "kubectl --context minikube get ns" failed/.test(error.message));
+});
+
+test("every kubectl and minikube call of the test environment names the DAST target (DAST_KUBE_CONTEXT configurable)", async () => {
+  const calls = [];
+  const c = setup({ runCmd: async (label, cmd, args) => { calls.push({ label, cmd, args }); return label === "kubectl config get-contexts" ? "eks-cloudsentinel\ndast-ctx\n" : undefined; } });
+  const r = await c.deployProject(4, 9, { runCmd: c.runCmd, env: { DAST_KUBE_CONTEXT: "dast-ctx" } });
+  assert.equal(r.stagingUrl, "http://192.168.49.2:30123");
+  const kube = calls.filter(x => x.cmd === "kubectl" && x.args[0] !== "config");
+  const mk = calls.filter(x => x.cmd === "minikube");
+  assert.ok(kube.length >= 8 && mk.length >= 2);
+  assert.ok(kube.every(x => x.args[0] === "--context" && x.args[1] === "dast-ctx"), kube.filter(x => x.args[1] !== "dast-ctx").map(x => x.label).join(", "));
+  assert.ok(mk.every(x => x.args[0] === "-p" && x.args[1] === "dast-ctx"));
+  assert.ok(!calls.some(x => x.args.includes("use-context")));
+});
+

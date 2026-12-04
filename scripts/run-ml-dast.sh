@@ -42,9 +42,11 @@ fi
 if [[ -z "${ML_DAST_ALLOWED_HOSTS:-}" && -z "${ML_DAST_ALLOWED_PORTS:-}" ]]; then
   case "$MODE" in
     --minikube)
-      ip="$(minikube ip)"
+      # Explicit Minikube profile / kube context (never the current context): DAST_MINIKUBE_PROFILE, DAST_KUBE_CONTEXT.
+      ctx="${DAST_KUBE_CONTEXT:-minikube}" profile="${DAST_MINIKUBE_PROFILE:-${DAST_KUBE_CONTEXT:-minikube}}"
+      ip="$(minikube ip -p "$profile")"
       [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "run-ml-dast: minikube ip returned '$ip'" >&2; exit 1; }
-      range="$(kubectl -n kube-system get pod -l component=kube-apiserver -o jsonpath='{.items[0].spec.containers[0].command}' 2>/dev/null \
+      range="$(kubectl --context "$ctx" -n kube-system get pod -l component=kube-apiserver -o jsonpath='{.items[0].spec.containers[0].command}' 2>/dev/null \
         | tr ',' '\n' | sed -n 's/.*--service-node-port-range=\([0-9]*-[0-9]*\).*/\1/p')"
       export ML_DAST_ALLOWED_HOSTS="$ip" ML_DAST_ALLOWED_PORTS="${range:-30000-32767}"
       ;;

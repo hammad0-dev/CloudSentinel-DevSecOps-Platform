@@ -17,9 +17,11 @@ async function repositoryFiles(project,{withCode=false}={}){
  if(candidates.length>20)throw fail('Repository needs manual analysis: too many manifests');
  for(const file of candidates){if(file.size>65536)throw fail('Repository manifest exceeds analysis bound');const data=await get(`${base}/git/blobs/${file.sha}`);if(data.encoding!=='base64')throw fail('Unsupported repository encoding');files[file.path]=Buffer.from(data.content,'base64').toString('utf8');}
  if(!withCode)return {commit:commit.sha,files};
- const {CODE,SKIP_DIR}=require('./eksWorkload');const blobs=tree.tree.filter(f=>f.type==='blob'&&!SKIP_DIR.test(f.path));if(blobs.length>2000)throw fail('Repository too large for bounded analysis');
+ const {CODE,SKIP_DIR,NGINX_CONF,NGINX_MAX}=require('./eksWorkload');const blobs=tree.tree.filter(f=>f.type==='blob'&&!SKIP_DIR.test(f.path));if(blobs.length>2000)throw fail('Repository too large for bounded analysis');
  const code={},sources=blobs.filter(f=>CODE.test(f.path)&&f.path.split('/').length<=3&&f.size<=65536);if(sources.length>30)throw fail('Repository needs manual analysis: too many source files');
  for(const file of sources){const data=await get(`${base}/git/blobs/${file.sha}`);if(data.encoding!=='base64')throw fail('Unsupported repository encoding');code[file.path]=Buffer.from(data.content,'base64').toString('utf8');}
+ // nginx configuration of a static frontend component: read only to find its /health location (at most NGINX_MAX files).
+ for(const file of blobs.filter(f=>NGINX_CONF.test(f.path)&&f.path.split('/').length<=3&&f.size<=65536&&!(f.path in code)).slice(0,NGINX_MAX)){const data=await get(`${base}/git/blobs/${file.sha}`);if(data.encoding==='base64')code[file.path]=Buffer.from(data.content,'base64').toString('utf8');}
  return {commit:commit.sha,files,code,paths:blobs.map(f=>f.path).sort()};
 }
 function variables(projectId,input){

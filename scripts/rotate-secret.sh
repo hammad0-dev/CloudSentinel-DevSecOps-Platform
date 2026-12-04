@@ -6,7 +6,7 @@
 #
 #   scripts/rotate-secret.sh --secret-id cloudsentinel/p-42/app --key APP_GREETING [--key OTHER] [--profile P] [--dry-run]
 #
-# Only secrets named cloudsentinel/p-<n>/<component> are accepted; protected projects 11, 13 and 17 are refused.
+# Only secrets under the project's prefix cloudsentinel/p-<n>/ are accepted; protected projects 11, 13 and 17 are refused.
 # Region is fixed to ap-south-1. Default profile: cloudsentinel-dev (needs secretsmanager:PutSecretValue).
 # External Secrets Operator picks the new version up within its refreshInterval (1m in the generated manifests);
 # the kubelet then updates the mounted file without a redeploy. Env vars change only on pod restart.
@@ -21,7 +21,10 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
 done
-[[ "$secret" =~ ^cloudsentinel/p-([1-9][0-9]*)/(app|frontend|backend)$ ]] || { echo "secret id must be cloudsentinel/p-<n>/<app|frontend|backend>" >&2; exit 2; }
+# Any secret under the project's prefix cloudsentinel/p-<n>/ (same rule as backend/services/secretsService.js SM_ID).
+seg='[A-Za-z0-9_+=@-][A-Za-z0-9_+=.@-]{0,127}'
+id_re="^cloudsentinel/p-([1-9][0-9]*)/${seg}(/${seg}){0,7}\$"
+[[ ${#secret} -le 512 && "$secret" =~ $id_re ]] || { echo "secret id must be cloudsentinel/p-<n>/<name> (a secret under the project's own prefix)" >&2; exit 2; }
 case "${BASH_REMATCH[1]}" in 11|13|17) echo "project ${BASH_REMATCH[1]} is protected" >&2; exit 2 ;; esac
 [[ ${#keys[@]} -ge 1 && ${#keys[@]} -le 20 ]] || { echo "give 1-20 --key names" >&2; exit 2; }
 for k in "${keys[@]}"; do [[ "$k" =~ ^[A-Z][A-Z0-9_]{0,63}$ ]] || { echo "bad key name $k" >&2; exit 2; }; done
