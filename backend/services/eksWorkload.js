@@ -46,6 +46,10 @@ const inDir = (dir, file) => (dir === '' ? !file.includes('/') : file.startsWith
 const MANIFEST = /(^|\/)(package.json|requirements[^/]*\.txt|pyproject.toml|Pipfile|setup.cfg|pom.xml|build.gradle[^/]*|go.mod|Dockerfile[^/]*|(?:docker-)?compose[^/]*\.ya?ml|[^/]+\.html?)$/;
 const CODE = /(^|\/)([^/]+\.(?:py|js|mjs|cjs)|\.env\.example|\.env\.sample)$/;
 const SKIP_DIR = /(^|\/)(node_modules|\.git|\.venv|venv|__pycache__|dist|build|coverage|\.terraform)(\/|$)/;
+// nginx configuration of a static frontend component. Read (at most 10 files, two directories deep, outside the
+// normal source budget) only to find its /health location; never used for ports or environment variables.
+const NGINX_CONF = /(^|\/)[^/]+\.(?:conf|conf\.template|template)$/;
+const NGINX_MAX = 10;
 
 // Bounded read of a local checkout (CLI and tests). Returns the same shape as the GitHub source plus `paths`.
 async function localSource(dir, { maxPaths = 2000, maxFiles = 60, maxBytes = 65536 } = {}) {
@@ -70,6 +74,10 @@ async function localSource(dir, { maxPaths = 2000, maxFiles = 60, maxBytes = 655
     if (st.size > maxBytes) throw fail('Repository file exceeds analysis bound');
     const text = await fs.readFile(path.join(root, p), 'utf8');
     if (MANIFEST.test(p)) files[p] = text; else code[p] = text;
+  }
+  for (const p of paths.filter(x => NGINX_CONF.test(x) && x.split('/').length <= 3 && !(x in code)).slice(0, NGINX_MAX)) {
+    const st = await fs.stat(path.join(root, p));
+    if (st.size <= maxBytes) code[p] = await fs.readFile(path.join(root, p), 'utf8');
   }
   const commit = sha256(JSON.stringify([paths, files, code]));
   return { commit, files, code, paths, local: true };
@@ -116,7 +124,27 @@ function unitsFrom(source) {
       units.set(dir, { dir, stack: 'python', role: fw ? 'backend' : 'unknown', framework: fw, requirements: base });
     }
   }
+  // Sub-folder layout (no application manifest and no Dockerfile at the repository root): a folder with its own
+  // Dockerfile that serves static files through nginx/httpd/caddy, with no package.json or requirements.txt, is the
+  // frontend component. Folders that are not recognisably static are ignored, exactly as before.
+  if (!units.has('') && source.files.Dockerfile === undefined) {
+    for (const [file, text] of Object.entries(source.files)) {
+      const m = /^([^/]+)\/Dockerfile$/.exec(file);
+      if (!m || units.has(m[1])) continue;
+      const serves = /^\s*FROM\s+\S*(?:nginx|httpd|caddy)/im.test(text) || Object.keys(source.files).some(f => inDir(m[1], f) && /\.html?$/.test(f));
+      if (serves) units.set(m[1], { dir: m[1], stack: 'static', role: 'frontend', framework: 'nginx' });
+    }
+  }
   return [...units.values()];
+}
+
+// The path a component answers health probes on: /health or /healthz when its code or nginx configuration mentions
+// it. Only used for multi-component projects; single-image projects keep the platform default.
+function healthPathFor(unit, source) {
+  const texts = [];
+  for (const [f, t] of Object.entries(source.code || {})) if (unit.dir === '' ? true : f.startsWith(unit.dir + '/')) texts.push(t);
+  const m = /["'`\/\s=](\/healthz?)(?![A-Za-z0-9_\/-])/.exec(texts.join('\n'));
+  return m ? m[1] : '/';
 }
 
 function entrypointFor(unit, source, confirmed) {
@@ -145,7 +173,7 @@ function entrypointFor(unit, source, confirmed) {
 
 function unitCode(unit, source) {
   const out = [];
-  for (const [file, text] of Object.entries(source.code || {})) if (unit.dir === '' ? true : file.startsWith(unit.dir + '/')) out.push([file, text]);
+  for (const [file, text] of Object.entries(source.code || {})) if (!NGINX_CONF.test(file) && (unit.dir === '' ? true : file.startsWith(unit.dir + '/'))) out.push([file, text]);
   return out;
 }
 
@@ -210,13 +238,25 @@ function classify(source, confirmation = {}) {
     const names = new Set();
     for (const [, text] of unitCode(unit, source)) for (const n of envNamesFrom(text)) names.add(n);
     for (const [f, text] of Object.entries(source.code || {})) if (/\.env\.(example|sample)$/.test(f) && (unit.dir === '' || f.startsWith(unit.dir + '/'))) for (const n of envFileNames(text)) names.add(n);
-    const all = [...names].filter(n => ENV_NAME.test(n) && !PLATFORM_ENV.has(n)).sort();
+    // A three-tier frontend gets BACKEND_URL, BACKEND_HOST and BACKEND_PORT from its ConfigMap.
+    const all = [...names].filter(n => ENV_NAME.test(n) && !PLATFORM_ENV.has(n) && !(name === 'frontend' && (n === 'BACKEND_HOST' || n === 'BACKEND_PORT'))).sort();
     const dbEnv = engine !== 'none' && name !== 'frontend' ? all.filter(n => DB_ENV.has(n)) : [];
     const secretKeys = all.filter(n => !dbEnv.includes(n)).slice(0, 20);
     if (portSource.startsWith('default')) base.warnings.push(`${name}: port not detected; using default ${port}. Confirm before planning.`);
     components.push({ name, dir: unit.dir, stack: unit.stack, framework: unit.framework, role: unit.role, entrypoint: entry, port, portSource,
       secretKeys, dbEnv, usesDatabase: engine !== 'none' && name !== 'frontend', public: name !== 'backend',
       dockerfile: entry.kind === 'repository-dockerfile' ? 'repository' : 'generated' });
+  }
+  if (architecture === 'three-tier') {
+    const backend = components.find(c => c.name === 'backend');
+    for (const c of components) {
+      c.healthPath = healthPathFor(layout[c.name], source);
+      if (c.name === 'frontend') {
+        c.backendPort = backend.port;
+        const df = source.files[c.dir ? `${c.dir}/Dockerfile` : 'Dockerfile'];
+        if (df !== undefined && /\/etc\/nginx\/templates/.test(df)) c.nginxTemplates = true;
+      }
+    }
   }
   const result = needs.length ? 'CONFIRM_ENTRYPOINT' : 'CONTAINER';
   return { ...base, result, template: 'eks-project', architecture, reason: `${architecture}: ${components.map(c => `${c.name} (${c.stack}${c.framework ? '/' + c.framework : ''})`).join(', ')}${engine !== 'none' ? ` + RDS ${engine}` : ''}`,
@@ -443,5 +483,5 @@ function inspectDestroyPlan(plan, { projectId, addresses }) {
 module.exports = {
   ACCOUNT, REGION, PROTECTED_PROJECTS, MODULE_TAG, DEFAULT_CLUSTER, ECR_HOST, BASE_IMAGES, TEMPLATE_DIRS, REPO_ROOT,
   localSource, classify, buildTfvars, generate, generateDockerfile, inspectPlan, inspectDestroyPlan, recoveryAddresses, assertProject,
-  envNamesFrom, portFrom, MANIFEST, CODE, SKIP_DIR,
+  envNamesFrom, portFrom, MANIFEST, CODE, SKIP_DIR, NGINX_CONF, NGINX_MAX, healthPathFor,
 };

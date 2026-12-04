@@ -23,7 +23,10 @@ function analyze(files){
   if(/go.mod$/.test(file)){languages.add('Go');evidence.push(`${file}: Go module; application role unknown`)}
   if(/\.html?$/.test(file)&&/<!doctype\s+html|<html[\s>]/i.test(text)){languages.add('HTML');add(file,'frontend','Static HTML','source')}
   if(/Dockerfile[^/]*$/i.test(file)){
-   add(file,'infrastructure','Dockerfile','build declaration');for(const m of text.matchAll(/^\s*EXPOSE\s+(\d+)/gmi))if(+m[1]>0&&+m[1]<65536)ports.add(+m[1]);
+   add(file,'infrastructure','Dockerfile','build declaration');
+   // A sub-folder Dockerfile that serves static files through nginx/httpd/caddy is a frontend component (no manifest needed).
+   if(/\//.test(file)&&files.Dockerfile===undefined&&/^\s*FROM\s+\S*(?:nginx|httpd|caddy)/im.test(text)&&!components.some(c=>c.role==='frontend'&&c.file.startsWith(file.slice(0,file.lastIndexOf('/')+1))))add(file,'frontend','nginx static server','build declaration');
+   for(const m of text.matchAll(/^\s*EXPOSE\s+(\d+)/gmi))if(+m[1]>0&&+m[1]<65536)ports.add(+m[1]);
   }
   if(/(?:docker-)?compose[^/]*\.ya?ml$/i.test(file)){
    add(file,'infrastructure','Docker Compose','service declaration');

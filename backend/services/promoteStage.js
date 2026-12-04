@@ -138,67 +138,118 @@ async function promote(ctx, deps) {
   if (!(await deps.kube.reachable().catch(() => false))) return done(STATUS.SKIPPED, `target unavailable: cluster not reachable (${SHARED_DOWN})`);
   step('cluster', 'REACHABLE', cfg.context);
 
-  // 3. one component per staging image (the staging stage builds exactly one image)
+  // 3. one scanned image per component. A single-image project has the one staging image. A multi-component project
+  // (three-tier) has one image per component: the Deploy stage built each from its own folder, scanned each with Trivy
+  // and recorded image.components = { frontend: 'sha256:...', backend: 'sha256:...' }. A component without one stops here.
   const comps = data.classification?.components || [];
-  if (comps.length !== 1) return done(STATUS.NEEDS_REVIEW, `${comps.length}-component projects need one scanned image per component; the staging stage builds one`);
-  const comp = comps[0];
-  const repoUrl = data.outputs?.components?.[comp.name]?.repository_url || '';
-  if (!repoUrl.startsWith(`${cfg.registry}/cloudsentinel/p-${project.id}-`)) return done(STATUS.FAILED, 'project repository is not in the configured registry');
-  const tag = image.sourceCommit, ref = `${repoUrl}:${tag}`;
-  Object.assign(result, { tag, image: ref, component: comp.name });
-  let art;
-  try { [art] = await deps.engine.artifacts(project, { tag }); }
+  const scanned = image.components || {};
+  const imageIdOf = c => (comps.length === 1 ? image.localImageId : scanned[c.name]);
+  if (comps.length !== 1 && (!comps.length || comps.some(c => !/^sha256:[a-f0-9]{64}$/.test(imageIdOf(c) || '')))) {
+    return done(STATUS.NEEDS_REVIEW, `${comps.length}-component projects need one scanned image per component; the Deploy stage did not record one for each`);
+  }
+  const multi = comps.length > 1;
+  const tag = image.sourceCommit;
+  const hp = t => t.comp.healthPath || cfg.healthPath; // per-component probe path (multi-component projects only)
+  const targets = [];
+  for (const comp of [...comps].sort((a, b) => (b.name === 'backend') - (a.name === 'backend'))) { // backend first: the frontend resolves it at start
+    const repoUrl = data.outputs?.components?.[comp.name]?.repository_url || '';
+    if (!repoUrl.startsWith(`${cfg.registry}/cloudsentinel/p-${project.id}-`)) return done(STATUS.FAILED, 'project repository is not in the configured registry');
+    targets.push({ comp, repoUrl, ref: `${repoUrl}:${tag}`, localImageId: imageIdOf(comp), state: null });
+  }
+  if (multi) Object.assign(result, { tag, components: targets.map(t => ({ name: t.comp.name, image: t.ref })) });
+  else Object.assign(result, { tag, image: targets[0].ref, component: targets[0].comp.name });
+  let arts;
+  try { arts = await deps.engine.artifacts(project, { tag }); }
   catch (e) { return done(STATUS.FAILED, `manifest generation failed: ${safeMsg(e)}`); }
-  const ns = art.manifests.namespace, name = art.manifests.name;
-  Object.assign(result, { namespace: ns, deployment: name });
+  for (const t of targets) {
+    const art = multi ? arts.find(x => x.component === t.comp.name) : arts[0];
+    if (!art) return done(STATUS.FAILED, `manifest generation failed: no manifests for ${t.comp.name}`);
+    Object.assign(t, { art, ns: art.manifests.namespace, name: art.manifests.name });
+  }
+  const ns = targets[0].ns;
+  if (multi) Object.assign(result, { namespace: ns, deployments: targets.map(t => t.name) });
+  else Object.assign(result, { namespace: ns, deployment: targets[0].name });
+  const label = t => (multi ? ` (${t.comp.name})` : '');
 
   // 4. registry: never overwrite a tag
   let pushed = false;
-  try {
-    const existing = await deps.registry.describe(repoUrl, tag);
-    if (holdsImage(existing, image.localImageId)) { step('push', 'SKIPPED', 'tag already holds this exact image'); }
-    else if (existing.exists) {
-      const running = await deps.kube.deployedImage(ns, name).catch(() => null);
-      if (running === ref) {
-        const health = await deps.kube.health(ns, name, comp.port, cfg.healthPath);
-        step('health', health.ok ? 'OK' : 'FAILED', health.detail);
-        await audit({ action: 'promote-push-skipped', tag, result: 'ALREADY_DEPLOYED' });
-        return health.ok ? done(STATUS.ALREADY_PROMOTED, 'this commit is already promoted and healthy; nothing changed')
-          : done(STATUS.FAILED, 'this commit is deployed but its health check failed');
+  for (const t of targets) {
+    try {
+      const existing = await deps.registry.describe(t.repoUrl, tag);
+      if (holdsImage(existing, t.localImageId)) { step('push', 'SKIPPED', `tag already holds this exact image${label(t)}`); t.state = 'present'; }
+      else if (existing.exists) {
+        const running = await deps.kube.deployedImage(t.ns, t.name).catch(() => null);
+        if (running === t.ref) {
+          const health = await deps.kube.health(t.ns, t.name, t.comp.port, hp(t));
+          step('health', health.ok ? 'OK' : 'FAILED', `${health.detail}${label(t)}`);
+          await audit({ action: 'promote-push-skipped', tag, result: 'ALREADY_DEPLOYED' });
+          if (!health.ok) return done(STATUS.FAILED, 'this commit is deployed but its health check failed');
+          t.state = 'already';
+        } else {
+          await audit({ action: 'promote-push', tag, result: 'REFUSED_TAG_EXISTS' });
+          return done(STATUS.FAILED, `tag ${tag} already exists in the registry with a different image; refusing to overwrite`);
+        }
+      } else {
+        await deps.registry.push(t.localImageId, t.ref);
+        pushed = true; t.state = 'pushed';
+        step('push', 'PUSHED', `${t.ref}`);
+        await audit({ action: 'promote-push', tag, result: 'PUSHED', profile: cfg.profile });
       }
-      await audit({ action: 'promote-push', tag, result: 'REFUSED_TAG_EXISTS' });
-      return done(STATUS.FAILED, `tag ${tag} already exists in the registry with a different image; refusing to overwrite`);
-    } else {
-      await deps.registry.push(image.localImageId, ref);
-      pushed = true;
-      step('push', 'PUSHED', ref);
-      await audit({ action: 'promote-push', tag, result: 'PUSHED', profile: cfg.profile });
+    } catch (e) {
+      await audit({ action: 'promote-push', tag, result: 'FAILED', error: safeMsg(e) });
+      if (e.code === 'CREDENTIALS_EXPIRED') return done(STATUS.NEEDS_REVIEW, safeMsg(e));
+      if (e.code === 'TAG_EXISTS') return done(STATUS.FAILED, `tag ${tag} already exists in the registry; refusing to overwrite`);
+      return done(STATUS.FAILED, `registry push failed: ${safeMsg(e)}`);
     }
-  } catch (e) {
-    await audit({ action: 'promote-push', tag, result: 'FAILED', error: safeMsg(e) });
-    if (e.code === 'CREDENTIALS_EXPIRED') return done(STATUS.NEEDS_REVIEW, safeMsg(e));
-    if (e.code === 'TAG_EXISTS') return done(STATUS.FAILED, `tag ${tag} already exists in the registry; refusing to overwrite`);
-    return done(STATUS.FAILED, `registry push failed: ${safeMsg(e)}`);
   }
+  if (targets.every(t => t.state === 'already')) return done(STATUS.ALREADY_PROMOTED, 'this commit is already promoted and healthy; nothing changed');
 
   // 5. dry run (Kyverno admission) + apply + rollout + health; roll back on any failure after apply
-  try { await deps.kube.apply(art.manifests.yaml, { dryRun: true }); step('dry-run', 'ADMITTED'); }
-  catch (e) { await audit({ action: 'promote-apply', tag, result: 'DENIED_BY_ADMISSION' }); return done(STATUS.FAILED, `admission dry run refused the manifests: ${safeMsg(e)}`); }
-  const previous = await deps.kube.deployedImage(ns, name).catch(() => null);
-  try { await deps.kube.apply(art.manifests.yaml, { dryRun: false }); step('apply', 'APPLIED'); await audit({ action: 'promote-apply', tag, result: 'APPLIED', previousImage: previous }); }
-  catch (e) { await audit({ action: 'promote-apply', tag, result: 'FAILED' }); return done(STATUS.FAILED, `kubectl apply failed: ${safeMsg(e)}`); }
-  const rollout = await deps.kube.rollout(ns, name, cfg.rolloutTimeoutSeconds).catch(e => ({ ok: false, detail: safeMsg(e) }));
-  step('rollout', rollout.ok ? 'OK' : 'FAILED', rollout.detail);
-  let health = { ok: false, detail: 'not run' };
-  if (rollout.ok) { health = await deps.kube.health(ns, name, comp.port, cfg.healthPath).catch(e => ({ ok: false, detail: safeMsg(e) })); step('health', health.ok ? 'OK' : 'FAILED', health.detail); }
-  if (!rollout.ok || !health.ok) {
-    const undo = previous ? await deps.kube.undo(ns, name, cfg.rolloutTimeoutSeconds).catch(e => ({ ok: false, detail: safeMsg(e) })) : { ok: false, detail: 'no previous revision to roll back to' };
-    step('rollback', undo.ok ? 'OK' : 'FAILED', undo.detail);
-    await audit({ action: 'promote-rollback', tag, result: undo.ok ? 'ROLLED_BACK' : 'ROLLBACK_FAILED', restoredImage: undo.ok ? previous : null });
-    return done(STATUS.FAILED, `${!rollout.ok ? 'rollout' : 'health check'} failed; rollback ${undo.ok ? 'done' : 'not possible: ' + undo.detail}`, { rolledBack: undo.ok });
+  for (const t of targets) {
+    try { await deps.kube.apply(t.art.manifests.yaml, { dryRun: true }); step('dry-run', 'ADMITTED', multi ? t.comp.name : undefined); }
+    catch (e) { await audit({ action: 'promote-apply', tag, result: 'DENIED_BY_ADMISSION' }); return done(STATUS.FAILED, `admission dry run refused the manifests${label(t)}: ${safeMsg(e)}`); }
   }
-  await audit({ action: 'promote-rollout', tag, result: 'HEALTHY', health: health.detail });
-  return done(STATUS.PROMOTED, `${ref.split('/').pop()} rolled out to ${cfg.context} and is healthy`, { pushed });
+  for (const t of targets) t.previous = await deps.kube.deployedImage(t.ns, t.name).catch(() => null);
+  const undoApplied = async applied => {
+    // Roll back every component that was applied and had a previous revision; one without cannot be rolled back.
+    const parts = [];
+    for (const t of applied) {
+      const undo = t.previous ? await deps.kube.undo(t.ns, t.name, cfg.rolloutTimeoutSeconds).catch(e => ({ ok: false, detail: safeMsg(e) })) : { ok: false, detail: 'no previous revision to roll back to' };
+      step('rollback', undo.ok ? 'OK' : 'FAILED', multi ? `${t.comp.name}: ${undo.detail}` : undo.detail);
+      await audit({ action: 'promote-rollback', tag, result: undo.ok ? 'ROLLED_BACK' : 'ROLLBACK_FAILED', restoredImage: undo.ok ? t.previous : null });
+      parts.push(undo);
+    }
+    return { ok: parts.every(u => u.ok), detail: parts.map(u => u.detail).join('; ') };
+  };
+  const appliedTargets = [];
+  for (const t of targets) {
+    try { await deps.kube.apply(t.art.manifests.yaml, { dryRun: false }); appliedTargets.push(t); step('apply', 'APPLIED', multi ? t.comp.name : undefined); await audit({ action: 'promote-apply', tag, result: 'APPLIED', previousImage: t.previous }); }
+    catch (e) {
+      await audit({ action: 'promote-apply', tag, result: 'FAILED' });
+      if (appliedTargets.length) await undoApplied(appliedTargets);
+      return done(STATUS.FAILED, `kubectl apply failed${label(t)}: ${safeMsg(e)}`);
+    }
+  }
+  let failed = null; // { stage: 'rollout' | 'health check', component }
+  for (const t of targets) {
+    const rollout = await deps.kube.rollout(t.ns, t.name, cfg.rolloutTimeoutSeconds).catch(e => ({ ok: false, detail: safeMsg(e) }));
+    step('rollout', rollout.ok ? 'OK' : 'FAILED', multi ? `${t.comp.name}: ${rollout.detail}` : rollout.detail);
+    if (!rollout.ok) { failed = { stage: 'rollout', t }; break; }
+  }
+  if (!failed) {
+    for (const t of targets) {
+      const health = await deps.kube.health(t.ns, t.name, t.comp.port, hp(t)).catch(e => ({ ok: false, detail: safeMsg(e) }));
+      step('health', health.ok ? 'OK' : 'FAILED', multi ? `${t.comp.name}: ${health.detail}` : health.detail);
+      t.health = health;
+      if (!health.ok) { failed = { stage: 'health check', t }; break; }
+    }
+  }
+  if (failed) {
+    const undo = await undoApplied(appliedTargets);
+    return done(STATUS.FAILED, `${failed.stage} failed${label(failed.t)}; rollback ${undo.ok ? 'done' : 'not possible: ' + undo.detail}`, { rolledBack: undo.ok });
+  }
+  for (const t of targets) await audit({ action: 'promote-rollout', tag, result: 'HEALTHY', health: `${t.health.detail}${label(t)}` });
+  return done(STATUS.PROMOTED, `${targets.map(t => t.ref.split('/').pop()).join(' and ')} rolled out to ${cfg.context} and is healthy`, { pushed });
 }
 
 // ---- real adapters ---------------------------------------------------------------------------------------------
@@ -365,7 +416,7 @@ async function runForPipeline({ pool, projectId, executionId, userId, stagesComp
     const engine = given.engine || new WorkloadInfrastructure({ source: p => repositoryFiles(p, { withCode: true }) });
     const config = given.config || targetConfig();
     const autoDeploy = given.autoDeploy ?? (require('./autoDeploy/config').config().enabled ? { confirmed: await hasConfirmation(pool, projectId) } : false);
-    result = await promote({ project, executionId, settings, stagesCompleted, autoDeploy, image: { localImageId: deployResult?.localImageId, sourceCommit: String(deployResult?.sourceCommit || '').trim() } }, {
+    result = await promote({ project, executionId, settings, stagesCompleted, autoDeploy, image: { localImageId: deployResult?.localImageId, sourceCommit: String(deployResult?.sourceCommit || '').trim(), ...(deployResult?.imageIds ? { components: deployResult.imageIds } : {}) } }, {
       engine, config, kube: given.kube || kubeAdapter(config), registry: given.registry || ecrAdapter(config),
       audit: given.audit || (entry => engine.recordAudit(project.id, entry)),
     });
