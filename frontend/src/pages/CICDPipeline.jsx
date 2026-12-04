@@ -9,7 +9,7 @@ import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useProjectSelection } from "../lib/projectSelection";
 import { Card, Empty, ErrorState, Loading, PageHeader, ProjectSelector, SelectionGate, StageTimeline, StatusPill, Table, ago, duration, errorText, when } from "../components/ui";
-import { fileSourcesView, needsFixView, promoteStageView, testEnvironmentView, visibleCompletedStages } from "../utils/pipelineStages";
+import { fileSourcesView, needsFixView, passedStages, promoteStageView, testEnvironmentView } from "../utils/pipelineStages";
 import { deploymentView, runStatus, stageRows } from "../utils/views";
 import StagingAccess from "../components/StagingAccess";
 import DeployProgress from "../components/DeployProgress";
@@ -135,7 +135,7 @@ export default function CICDPipeline() {
           <Table label="Run history" rows={pipelines} columns={[
             { key: "id", label: "Run", render: (p) => <span className="mono">#{p.id}</span> },
             { key: "status", label: "Status", render: (p) => { const s = runStatus(p.status); return <div className="space-y-1"><StatusPill tone={s.tone}>{s.label}</StatusPill>{p.failure_reason ? <p className={`text-xs max-w-md ${p.status === "NEEDS_FIX" ? "text-[var(--warn)]" : "text-[var(--bad-text)]"}`}>{p.failure_reason}</p> : null}</div>; } },
-            { key: "stages", label: "Stages passed", render: (p) => { const done = visibleCompletedStages(p.stages_completed); return done.length ? <span className="flex flex-wrap gap-1">{done.map((s) => <span key={s} className="pill pill-muted">{s}</span>)}</span> : "—"; } },
+            { key: "stages", label: "Stages passed", render: (p) => { const done = passedStages(p); return done.length ? <span className="flex flex-wrap gap-1">{done.map((s) => <span key={s} className="pill pill-muted">{s}</span>)}</span> : "—"; } },
             { key: "trigger", label: "Trigger", render: (p) => p.triggered_by || "—" },
             { key: "started", label: "Started", render: (p) => when(p.started_at) },
             { key: "duration", label: "Duration", render: (p) => duration(p.completed_at ? Date.parse(p.completed_at) - Date.parse(p.started_at) : null) || "—" },

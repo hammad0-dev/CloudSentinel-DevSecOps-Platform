@@ -39,8 +39,14 @@ function source(execution, revision = null) {
 
 const completedList = execution => String(execution?.stages_completed || '').split(',').map(s => s.trim()).filter(Boolean);
 
+// Static stages are pushed to stages_completed when their scan finishes, BEFORE their gate is evaluated. When the gate
+// stops the run (a HIGH or CRITICAL finding, missing or inconsistent evidence) the run is STAGE_FAILED and that stage is
+// the last one completed: it ran, but it did not pass.
+const STATIC_STAGES = ['SAST', 'Dependency', 'IaC'];
+const gateStopped = (name, completed, execution) => execution?.status === 'STAGE_FAILED' && STATIC_STAGES.includes(name) && completed[completed.length - 1] === name;
+
 function scanResult(name, scan, completed, execution) {
-  if (completed.includes(name)) return 'PASSED';
+  if (completed.includes(name)) return gateStopped(name, completed, execution) ? 'BLOCKED' : 'PASSED';
   if (!scan) return 'NOT_RUN';
   if (scan.status === 'COMPLETED') return execution?.status === 'RUNNING' ? 'RUNNING' : 'BLOCKED'; // scan finished, gate did not pass
   if (scan.status === 'BLOCKED') return 'BLOCKED';

@@ -21,8 +21,16 @@ from variables, the finding is downgraded to INFO with "reviewed: constant" / "r
 ``<lang>.sql-injection.reviewed``, field ``reviewed``). Anything else keeps the model's finding unchanged. The model
 itself is not changed.
 
+CWE-79 guard (``sastml.xssguard``, JavaScript): the same idea for cross-site scripting. If a flagged unit writes to the
+DOM only through safe sinks (textContent, createElement, setAttribute with a constant non-event name, classList,
+append/appendChild/replaceChildren, ...) and no dangerous sink appears anywhere in it (innerHTML, outerHTML,
+insertAdjacentHTML, document.write, eval, string timers, URL or event-handler attributes from variables, jQuery,
+HTML text built from variables), the finding becomes INFO "reviewed: safe DOM API" (rule ``javascript.xss.reviewed``,
+``reviewed`` = "safe-dom"). Anything else, including a unit that does not parse, keeps the finding unchanged.
+
 Env: MODEL_PATH, MODEL_META_PATH, ML_SAST_CONFIDENCE_THRESHOLD (overrides the model's default threshold),
-ML_SAST_MAX_FILES, ML_SAST_MAX_FILE_CHARS, ML_SAST_SQL_GUARD (default on; "off" reports the model's findings as is).
+ML_SAST_MAX_FILES, ML_SAST_MAX_FILE_CHARS, ML_SAST_SQL_GUARD and ML_SAST_XSS_GUARD (default on; "off" reports the model's
+findings as is).
 """
 import hashlib
 import json
@@ -35,6 +43,7 @@ from pydantic import BaseModel, Field
 
 from sastml import CLASSES
 from sastml.sqlguard import review as review_sql
+from sastml.xssguard import review as review_xss
 from sastml.extract import extract, language_of
 from sastml.features import explain
 
@@ -44,6 +53,7 @@ MAX_FILES = int(os.environ.get("ML_SAST_MAX_FILES", "5000"))
 MAX_FILE_CHARS = int(os.environ.get("ML_SAST_MAX_FILE_CHARS", str(1024 * 1024)))
 SUPPORTED_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".jsx")
 SQL_GUARD = os.environ.get("ML_SAST_SQL_GUARD", "on").strip().lower() not in ("off", "false", "0", "no")
+XSS_GUARD = os.environ.get("ML_SAST_XSS_GUARD", "on").strip().lower() not in ("off", "false", "0", "no")
 
 RULES = {
     "CWE-89": ("sql-injection", "CRITICAL", "SQL injection: query built from untrusted input"),
@@ -78,9 +88,10 @@ class Finding(BaseModel):
     # v3 ensemble only: names of the base models that flagged this finding (rf, lgbm, codebert_xgb). Unset (and
     # omitted from the response) for v1/v2 models and for the rule-based secrets detector.
     models_agree: Optional[List[str]] = None
-    # CWE-89 guard only: "constant" or "parameterized" when a deterministic check showed that every SQL call in the
-    # unit uses a constant query (and bound parameters); the finding is then INFO. Unset otherwise.
-    reviewed: Optional[Literal["constant", "parameterized"]] = None
+    # CWE-89 guard: "constant" or "parameterized" when a deterministic check showed that every SQL call in the unit
+    # uses a constant query (and bound parameters). CWE-79 guard: "safe-dom" when the unit writes to the DOM only
+    # through safe sinks. The finding is then INFO. Unset otherwise.
+    reviewed: Optional[Literal["constant", "parameterized", "safe-dom"]] = None
 
 
 class ScanResponse(BaseModel):
@@ -182,6 +193,13 @@ def finding(path, u, cwe_index, conf, detector="ml", models=None, source=None):
             note = ("reviewed: parameterized (constant SQL with bound parameters" if verdict == "parameterized" else "reviewed: constant (constant SQL")
             msg = (f"{note}; {why}; no concatenation, template interpolation, f-string or .format from variables). "
                    f"Downgraded from {severity} to INFO by the deterministic CWE-89 guard. Model output: {msg}")
+            severity, rule, extra = "INFO", f"{rule}.reviewed", {**extra, "reviewed": verdict}
+    if cwe == "CWE-79" and detector == "ml" and XSS_GUARD and source is not None:
+        verdict, why = review_xss(u.lang, source, u)
+        if verdict == "safe-dom":
+            msg = (f"reviewed: safe DOM API ({why}; no innerHTML, outerHTML, insertAdjacentHTML, document.write, eval, string timers, "
+                   f"event-handler attributes or URL attributes from variables). "
+                   f"Downgraded from {severity} to INFO by the deterministic CWE-79 guard. Model output: {msg}")
             severity, rule, extra = "INFO", f"{rule}.reviewed", {**extra, "reviewed": verdict}
     return Finding(rule=rule, cwe_id=int(cwe.split("-")[1]), severity=severity, message=msg,
                    file_path=path, line_number=max(u.start_line, 1), confidence=round(conf, 4), **extra)

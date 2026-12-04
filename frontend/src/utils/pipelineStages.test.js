@@ -42,7 +42,7 @@ test("Promote node masks the AWS account ID and similar identifiers", () => {
 });
 
 // Visible flow SAST -> Dependency -> IaC -> DAST -> Promote; the Minikube test deploy is shown inside DAST.
-import { visibleCompletedStages, testEnvironmentView, needsFixView, fileSourcesView } from "./pipelineStages.js";
+import { passedStages, visibleCompletedStages, testEnvironmentView, needsFixView, fileSourcesView } from "./pipelineStages.js";
 test("no Deploy stage in the visible flow", () => {
   assert.deepEqual(BASE_STAGES, ["SAST", "Dependency", "IaC", "DAST"]);
   assert.deepEqual(pipelineStageList({ promote_result: { status: "PROMOTED" } }), ["SAST", "Dependency", "IaC", "DAST", "Promote"]);
@@ -87,4 +87,19 @@ test("Promote card reason: one short plain sentence, never an environment variab
     assert.doesNotMatch(out, /[A-Z][A-Z0-9]*_[A-Z0-9_]+/);
     assert.ok(!out.endsWith("…") && out.length < 120);
   }
+});
+
+// A static stage is recorded as completed before its gate is evaluated; a run stopped by the gate must not list it as passed.
+test("passedStages: the static stage whose gate stopped the run is not listed as passed", () => {
+  assert.deepEqual(passedStages({ status: "STAGE_FAILED", stages_completed: "SAST" }), []);
+  assert.deepEqual(passedStages({ status: "STAGE_FAILED", stages_completed: "SAST, Dependency" }), ["SAST"]);
+  assert.deepEqual(passedStages({ status: "STAGE_FAILED", stages_completed: "SAST, Dependency, IaC" }), ["SAST", "Dependency"]);
+});
+
+test("passedStages: runs that passed, are running or failed after the static stages keep their list", () => {
+  assert.deepEqual(passedStages({ status: "COMPLETED", stages_completed: "SAST, Dependency, IaC, Deploy, DAST" }), ["SAST", "Dependency", "IaC", "DAST"]);
+  assert.deepEqual(passedStages({ status: "RUNNING", stages_completed: "SAST" }), ["SAST"]);
+  assert.deepEqual(passedStages({ status: "STAGE_FAILED", stages_completed: "SAST, Dependency, IaC, Deploy, DAST, Promote" }), ["SAST", "Dependency", "IaC", "DAST", "Promote"]);
+  assert.deepEqual(passedStages({ status: "ERROR", stages_completed: "SAST, Dependency, IaC" }), ["SAST", "Dependency", "IaC"]);
+  assert.deepEqual(passedStages(null), []);
 });

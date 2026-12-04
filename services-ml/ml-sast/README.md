@@ -61,6 +61,22 @@ The downgraded finding keeps the model's confidence and agreeing models in its m
 which blocks on CRITICAL. Other CWEs and the rule-based secrets detector are never touched, and the model is not
 changed. `ML_SAST_SQL_GUARD=off` reports the model's findings as they are. Tests: `tests/test_sqlguard.py`.
 
+## CWE-79 guard (after the model, JavaScript)
+
+The model can flag a function that builds a page only with the safe DOM API. `sastml/xssguard.py` re-reads every
+JavaScript unit flagged for CWE-79 with tree-sitter. It downgrades the finding only when the unit writes to the DOM, and
+every write goes through a safe sink, and no dangerous sink appears anywhere in the unit:
+
+| Verdict | When | Result |
+|---|---|---|
+| `safe-dom` | writes only through `textContent`, `innerText`, `createElement` / `createTextNode` (constant tag, not `script`), `setAttribute` with a constant non-event name, `classList`, `className`, `value`, `append`, `appendChild`, `replaceChildren`, `prepend`, `insertBefore` | INFO, "reviewed: safe DOM API", rule `javascript.xss.reviewed`, `reviewed: "safe-dom"` |
+| `unsafe` | any of `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `srcdoc`, `document.write` / `writeln`, `eval`, `new Function`, `setTimeout` / `setInterval` with a string, `src` / `href` / `action` (property or `setAttribute`) from anything but a constant or with a `javascript:` / `data:` scheme, `setAttribute` with an `on*` or non-constant name, an `on*` handler set from a non-function, jQuery (`.html()` or any `$()` call), `createElement` with a non-constant tag or `script`, `DOMParser.parseFromString`, `createContextualFragment`, an HTTP response written from a variable, HTML markup assembled from variables (`+` or `${}`) | the model's finding, unchanged |
+| `unknown` | no DOM write recognized in the unit, the unit does not parse, tree-sitter is missing, or the language is not JavaScript | the model's finding, unchanged |
+
+It is deliberately conservative: one dangerous sink anywhere in the unit keeps the finding, even a harmless one such as
+`el.innerHTML = ''`. Other CWEs, the secrets detector and the model are never touched. `ML_SAST_XSS_GUARD=off` reports the
+model's findings as they are. Tests: `tests/test_xssguard.py` (fixture: `tests/fixtures/taskboard_app.js`).
+
 ## Model artifact
 
 `MODEL_PATH` is either of these:
