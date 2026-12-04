@@ -277,3 +277,11 @@ and limitations: `docs/threat-modeling.md`. Backend tests: `cd backend && npm ru
 |---|---|---|---|---|
 | 1 | FE-1 | Deterministic post-model guard for CWE-79 (JavaScript): a unit that writes to the DOM only through safe sinks is downgraded to INFO ("reviewed: safe DOM API"); any dangerous sink, or a unit that does not parse, keeps the finding; `ML_SAST_XSS_GUARD=off` | `services-ml/ml-sast/sastml/xssguard.py`, `services-ml/ml-sast/app.py` | `services-ml/ml-sast/tests/test_xssguard.py` (54 tests), `services-ml/ml-sast/README.md` |
 | 12 | FE-2 | The CI/CD stage card and the execution report show a static stage whose gate stopped the run as Blocked, not Passed | `backend/services/executionReport.js` (`scanResult`), `frontend/src/utils/pipelineStages.js` (`passedStages`), `frontend/src/pages/CICDPipeline.jsx` | `backend/test/execution-report-gate.test.js`, `frontend/src/utils/pipelineStages.test.js` |
+
+### Threat model of a three-tier repository (`fix/threat-model-three-tier`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 3 | FE-1, FE-2, FE-4 | The static `frontend` unit that `eksWorkload.unitsFrom` detects (sub-folder Dockerfile serving static files) is kept as a public frontend component; the backend becomes internal; the nginx `proxy_pass` locations are attack-surface entries. No second detection: the threat model uses eksWorkload's units and classification | `backend/services/threatModel/architecture.js`, `backend/services/threatModel/attackSurface.js` | `backend/test/threat-model-three-tier.test.js` |
+| 3 | FE-3, FE-5 | Three rules for a static frontend (TM-T-11 DOM XSS, TM-T-12 open proxy, TM-I-13 directory listing); TM-I-05 and TM-D-01 also cover a web server; TM-T-04 does not (no packages). 46 rules | `backend/services/threatModel/rules.js`, `docs/threat-modeling.md` | `backend/test/threat-model-three-tier.test.js` |
+| 12 | FE-2 | The informational Threat model stage card shows an info icon instead of the empty circle | `frontend/src/components/ui.jsx` (`STAGE_ICON`) | `frontend/test/threat-model.spec.js` |

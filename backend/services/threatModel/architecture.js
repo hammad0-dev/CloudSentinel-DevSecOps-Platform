@@ -87,6 +87,12 @@ const CODE_DETECTORS = {
     ['secretLiteral', /\b\w*(secret|password|passwd|api[_-]?key|token|private[_-]?key)\w*['"]?\s*[:=]\s*['"][^'"\s$`{]{8,}['"]/i],
     ['bodyLimit', /express\.json\(\s*\{[^}]*limit|bodyParser\.\w+\(\s*\{[^}]*limit|limits\s*:\s*\{\s*fileSize/],
   ],
+  // Browser code of a static frontend (served by nginx / httpd / caddy). DOM sinks that parse HTML from variables.
+  static: [
+    ['domXss', /\.(innerHTML|outerHTML)\s*\+?=\s*(?!\s*(?:''|""|``)\s*(?:[;,)\n]|$))|insertAdjacentHTML\s*\(|document\.write(ln)?\s*\(|\.html\(\s*[^)\s]/],
+    ['dynamicEval', /\beval\(|new\s+Function\(/],
+    ['secretLiteral', /\b\w*(secret|password|passwd|api[_-]?key|token|private[_-]?key)\w*['"]?\s*[:=]\s*['"][^'"\s$`{]{8,}['"]/i],
+  ],
   python: [
     ['authMechanism', /flask_login|flask_jwt_extended|flask_httpauth|authlib|OAuth2PasswordBearer|HTTPBearer|HTTPBasic|fastapi_users|django\.contrib\.auth|rest_framework\.permissions|@login_required|jwt\.(encode|decode)/],
     ['sessionCookies', /from\s+flask\s+import[^\n]*\bsession\b|SESSION_COOKIE|django\.contrib\.sessions|SessionMiddleware/],
@@ -136,6 +142,31 @@ function codeFacts(files, stack) {
         if (NOT_LITERAL.test(lineText) || /\.env\.(example|sample)$/.test(file) || !literalIsCredential(lineText)) continue;
       }
       (facts[fact] ||= []).push({ file, line });
+    }
+  }
+  for (const k of Object.keys(facts)) facts[k] = uniqEvidence(facts[k]).slice(0, 10);
+  return facts;
+}
+
+// ---- nginx configuration of a static frontend ---------------------------------------------------------------------
+// files: [[path, text]] of the component's nginx configuration (eksWorkload.NGINX_CONF). Evidence is file:line, never text.
+const NGINX_SECURITY_HEADER = /\badd_header\s+(Content-Security-Policy|X-Frame-Options|X-Content-Type-Options|Strict-Transport-Security|Referrer-Policy)\b/gi;
+const NGINX_REQUEST_VAR = /\$(host|http_\w+|arg_\w+|request_uri|uri|args)\b/;
+function nginxFacts(files) {
+  const facts = {};
+  const add = (k, file, line, extra = {}) => (facts[k] ||= []).push({ file, line, ...extra });
+  for (const [file, raw] of files) {
+    const text = raw.replace(/#[^\n]*/g, ''); // comments out, line numbers kept
+    const locations = [...matches(text, /\blocation\s+(?:[=~*^]+\s+)?(\S+)\s*\{/)].map(m => ({ index: m.index, path: m[1] }));
+    for (const m of matches(text, NGINX_SECURITY_HEADER)) add('securityHeaders', file, lineOf(text, m.index));
+    for (const m of matches(text, /\blimit_(?:req|conn)(?:_zone)?\s/)) add('rateLimit', file, lineOf(text, m.index));
+    for (const m of matches(text, /\bautoindex\s+on\b/)) add('autoindex', file, lineOf(text, m.index));
+    for (const m of matches(text, /\bssl_certificate\b|\blisten\s[^;]*\bssl\b/)) add('tls', file, lineOf(text, m.index));
+    for (const m of matches(text, /\bproxy_pass\s+([^;]+);/)) {
+      const line = lineOf(text, m.index), location = [...locations].reverse().find(l => l.index < m.index);
+      const fromRequest = NGINX_REQUEST_VAR.test(m[1]);
+      add('proxies', file, line, { path: location?.path || '/', fromRequest });
+      if (fromRequest) add('proxyFromRequest', file, line);
     }
   }
   for (const k of Object.keys(facts)) facts[k] = uniqEvidence(facts[k]).slice(0, 10);
@@ -275,10 +306,12 @@ function buildArchitecture(source, context = {}) {
     evidence: [{ file: 'backend/services/orchestrator.js', note: 'Clones, scans, builds the image and deploys to Kubernetes.' }] });
 
   // Application processes: one per Python / Node.js manifest.
-  const appUnits = units.filter(u => u.stack === 'node' || u.stack === 'python');
+  // The units come from eksWorkload (the same detection the EKS generator uses): Node.js and Python manifests, and a
+  // sub-folder Dockerfile that serves static files (stack 'static': the frontend of a three-tier layout, no manifest).
+  const appUnits = units.filter(u => u.stack === 'node' || u.stack === 'python' || u.stack === 'static');
   const classified = classification && Array.isArray(classification.components) ? classification.components : [];
   for (const u of appUnits) {
-    const manifest = u.stack === 'node' ? (u.dir ? `${u.dir}/package.json` : 'package.json') : (u.dir ? `${u.dir}/${u.requirements || 'requirements.txt'}` : (u.requirements || 'requirements.txt'));
+    const manifest = u.stack === 'static' ? `${u.dir}/Dockerfile` : u.stack === 'node' ? (u.dir ? `${u.dir}/package.json` : 'package.json') : (u.dir ? `${u.dir}/${u.requirements || 'requirements.txt'}` : (u.requirements || 'requirements.txt'));
     const cl = classified.find(c => c.dir === u.dir);
     const role = u.role === 'frontend' ? 'frontend' : 'backend';
     let portInfo = null;
@@ -286,7 +319,10 @@ function buildArchitecture(source, context = {}) {
     const unitFiles = eks.unitCode(u, { code }).concat(Object.entries(extra).filter(([f]) => /\.ts$/.test(f) && (u.dir === '' || f.startsWith(u.dir + '/'))));
     const scoped = unitFiles.filter(([f]) => !appUnits.some(o => o !== u && o.dir.length > u.dir.length && (u.dir === '' || o.dir.startsWith(u.dir + '/')) && f.startsWith(o.dir + '/')));
     const facts = codeFacts(scoped, u.stack);
-    const unitRoutes = scoped.flatMap(([f, t]) => routesIn(f, t, u.stack));
+    // nginx configuration of a static frontend (read by eksWorkload.localSource, kept apart from the source files).
+    const nginxFiles = u.stack === 'static' ? Object.entries(code).filter(([f]) => eks.NGINX_CONF.test(f) && f.startsWith(u.dir + '/')) : [];
+    const web = u.stack === 'static' ? nginxFacts(nginxFiles) : {};
+    const unitRoutes = u.stack === 'static' ? [] : scoped.flatMap(([f, t]) => routesIn(f, t, u.stack));
     const names = new Set();
     for (const [, t] of scoped) for (const n of eks.envNamesFrom(t)) names.add(n);
     for (const [f, t] of envExample) if (u.dir === '' || f.startsWith(u.dir + '/')) for (const n of eks.envFileNames(t)) names.add(n);
@@ -296,6 +332,10 @@ function buildArchitecture(source, context = {}) {
     const comp = add({ id: idFor(role, u.dir || 'app'), name: `${name}${u.dir ? ` (${u.dir}/)` : ''}`, type: 'process', kind: role,
       stack: u.stack, framework: u.framework || null, port: portInfo?.port || null, portSource: portInfo?.source || null, boundary: 'cluster', dir: u.dir,
       evidence: [{ file: manifest }, ...(dockerfile?.exposes[0] ? [{ file: dockerfile.file, line: dockerfile.exposes[0].line }] : [])] });
+    if (u.stack === 'static') {
+      const image = dockerfile?.baseImage?.image || '';
+      Object.assign(facts, web, { webServer: /nginx/i.test(image) || nginxFiles.length ? 'nginx' : /httpd|apache/i.test(image) ? 'httpd' : /caddy/i.test(image) ? 'caddy' : 'static server' });
+    }
     comp.facts = { ...facts, envNames, secretEnvNames: envNames.filter(n => SECRET_NAME.test(n)), routes: unitRoutes.length,
       dockerfile: dockerfile ? { file: dockerfile.file, runsAsRoot: dockerfile.runsAsRoot, user: dockerfile.user, baseImage: dockerfile.baseImage, secretEnv: dockerfile.secretEnv, remoteAdd: dockerfile.remoteAdd, exposes: dockerfile.exposes } : null };
     for (const r of unitRoutes) routes.push({ ...r, component: comp.id });

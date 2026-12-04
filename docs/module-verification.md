@@ -140,7 +140,7 @@ implemented on `feat/threat-modeling`. Method, rule table, severity formula and 
 |---|---|---|---|
 | FE-1 | Generate a high-level architecture model using repository configuration files | met | `backend/services/threatModel/architecture.js`: manifests, Dockerfile, compose, Kubernetes YAML, Terraform and `.env.example`. Gives one/two/three-tier, static, or partial. All 7 apps in `test-fixtures/` are modeled correctly |
 | FE-2 | Identify components (services, APIs, databases, infrastructure) | met | Components with type, kind, boundary, port and evidence; routes for Express / Flask / FastAPI / Django with auth / upload / admin flags. Project 18: user, GitHub, CI, load balancer, Flask application, container |
-| FE-3 | Apply STRIDE | met | STRIDE per element over 43 rules (`rules.js`, `stride.js`). Every threat has a rule id, at least one valid category and file/line evidence |
+| FE-3 | Apply STRIDE | met | STRIDE per element over 46 rules (`rules.js`, `stride.js`). Every threat has a rule id, at least one valid category and file/line evidence |
 | FE-4 | Identify attack surfaces (exposed APIs, public services, container interfaces) | met | `attackSurface.js`: public endpoints, API routes, container interfaces, database ports, GitHub webhook |
 | FE-5 | Map threats to CI/CD controls | met | `controls.js`: ML SAST, Dependency, IaC + secrets, Image, ML DAST and Kyverno, with CONFIRMED / MITIGATED / NOT_COVERED / PENDING per execution. Verified on execution 59 |
 | FE-6 | Store results in the governance database | met | Migration 033 (`threat_models`, `threats`). Governance source `THREAT_MODEL`, which is excluded from the score and the gate |

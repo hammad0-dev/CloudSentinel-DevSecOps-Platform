@@ -29,6 +29,14 @@ function build(model, context = {}) {
       evidence: routes.slice(0, 3).map(r => ({ file: r.file, line: r.line })) });
   }
 
+  // A static frontend has no routes of its own; its entry points are its nginx reverse-proxy locations (/api/ -> backend).
+  for (const p of model.components.filter(c => c.kind === 'frontend' && c.facts?.proxies?.length))
+    push({ category: 'api_routes', name: `${p.name}: reverse proxy ${p.facts.proxies.slice(0, 3).map(x => x.path).join(', ')}`, component: p.id, exposure: p.public ? 'public' : 'internal',
+      protocol: 'http', port: p.port, authenticated: false,
+      detail: `${p.facts.proxies.length} nginx location${p.facts.proxies.length === 1 ? '' : 's'} forward requests to another service; the web server performs no authentication, the target decides.`,
+      routes: p.facts.proxies.slice(0, 100).map(x => ({ method: 'ANY', path: x.path, file: x.file, line: x.line, auth: false, upload: false, admin: false })),
+      evidence: p.facts.proxies.slice(0, 3).map(x => ({ file: x.file, line: x.line })) });
+
   for (const c of model.components.filter(c => c.kind === 'container')) {
     const f = c.facts || {};
     const issues = [];

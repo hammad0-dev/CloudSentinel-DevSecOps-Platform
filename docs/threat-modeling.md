@@ -18,6 +18,8 @@ model is marked partial.
 | `package.json`, `requirements*.txt`, `pyproject.toml`, `Pipfile` | components (frontend / backend), framework, database clients (`eksWorkload.unitsFrom`, `repositoryArchitecture.analyze`) |
 | Python / JavaScript / TypeScript source | routes (Express / Koa / Fastify, Flask, FastAPI, Django `urls.py`) and code facts: authentication, sessions, rate limiting, security headers, CSRF, logging, password hashing, CORS `*`, debug mode, string-built SQL, shell commands, eval / unsafe deserialization, uploads, outbound requests from request data, database TLS, credential-like literals |
 | `Dockerfile` | `FROM` (pinned or not), `EXPOSE`, `USER`, secret-like `ENV`/`ARG` names, remote `ADD` |
+| Sub-folder `Dockerfile` that serves static files (nginx, httpd, caddy; no `package.json`) | the frontend component of a three-tier layout, detected by the same `eksWorkload.unitsFrom` the EKS generator and the pipeline use |
+| nginx configuration of that frontend (`*.conf`, `*.conf.template`, up to 10 files, two folders deep) | `add_header` security headers, `limit_req` / `limit_conn`, `autoindex`, `ssl_certificate`, `proxy_pass` targets (file:line only) |
 | `docker-compose*.yml` | services, published ports, privileged, host network |
 | Kubernetes YAML | `Service` type (LoadBalancer / NodePort / ClusterIP), `Ingress` (TLS, hosts), security context (privileged, privilege escalation, host network, hostPath, runAsNonRoot, runAsUser 0, readOnlyRootFilesystem), resource limits, Secret references |
 | Terraform (`*.tf`) | `publicly_accessible`, `storage_encrypted = false`, security groups open to `0.0.0.0/0`, public bucket ACLs |
@@ -46,6 +48,11 @@ Evidence for these entries points at the platform files that generate them (`bac
   - **Build (CI)**: the CloudSentinel pipeline;
   - **Cluster**: application processes, containers, Services and load balancers;
   - **Data tier**: databases and secret storage.
+- **Three-tier layout** (`frontend/` with its own Dockerfile and static files, `backend/`, a database): the frontend is a
+  `frontend` component with `stack: static` and `facts.webServer`, the **public entry point** (the load balancer routes to it).
+  The backend and its container are cluster-internal, so the backend's threats are rated with internal exposure and the web-tier
+  threats (security headers, rate limiting, DOM XSS) move to the frontend. A frontend has no routes of its own: its entry points
+  are its nginx `proxy_pass` locations, listed in the attack surface as a reverse proxy.
 - **Architecture**: `one-tier`, `two-tier` or `three-tier` (from `eksWorkload.classify`), `static`, or `partial`.
   - A layout that is not standard, or a language other than Python / Node.js, gets a partial model of what could be detected. It never crashes.
 
@@ -64,7 +71,7 @@ enforces this with `threats_stride_check`.
 
 ### Rule table
 
-There are 43 rules (`backend/services/threatModel/rules.js`). "Route-based" rules are exploited through the
+There are 46 rules (`backend/services/threatModel/rules.js`). "Route-based" rules are exploited through the
 component's HTTP routes, so the missing-authentication factor of the severity formula applies to them.
 
 | Rule | STRIDE | Applies to | Title (condition) | Impact | Controls | References |
@@ -111,7 +118,14 @@ component's HTTP routes, so the missing-authentication factor of the severity fo
 | TM-E-04 | E | backend, frontend | **Administrative routes reachable without authorization**. Routes with administrative or internal names exist and no authentication mechanism was detected for the component. (route-based) | credentials | ML DAST | CWE-285, CWE-862, A01:2021 |
 | TM-E-05 | E | container | **Writable root filesystem**. The repository's manifest does not set readOnlyRootFilesystem. | credentials | IaC + committed-secret scan (Trivy) | CWE-732, A05:2021 |
 | TM-E-06 | E, I | ci_pipeline | **Pipeline credentials give cluster and registry control**. The pipeline holds credentials to push images and apply manifests to the cluster. | credentials | Auto-deploy architecture confirmation, Monitoring / alerts | CWE-269, A01:2021 |
+| TM-T-11 | T, I | frontend | **DOM-based cross-site scripting in the browser code**. The frontend's JavaScript writes HTML into the page from a value that is not a constant. | user data | ML SAST, ML DAST | CWE-79, A03:2021 |
+| TM-T-12 | T, I | frontend | **Reverse proxy target taken from the request**. The nginx `proxy_pass` target contains a request variable. | user data | ML DAST | CWE-918, A10:2021 |
+| TM-I-13 | I | frontend | **Directory listing enabled on the static web server**. The nginx configuration sets `autoindex on`. | other | ML DAST | CWE-548, A05:2021 |
 | TM-I-12 | I | secret_store | **Secrets readable by anything in the namespace**. Secrets are mounted into or referenced by pods; any compromised pod or user with read access to Secrets in the namespace can read them. | secrets | Secrets module | CWE-522, A01:2021 |
+
+Rules for a static frontend (nginx) are TM-T-11 (DOM-based XSS: `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or jQuery `.html()` from
+a non-constant; clearing with `''` is not a hit), TM-T-12 (a `proxy_pass` target built from a request variable) and TM-I-13 (`autoindex on`). TM-I-05 and TM-D-01 also apply
+to it (no `add_header` security headers, no `limit_req`). TM-T-04 (packages) does not: a static frontend has none.
 
 Each rule also has an impact text, specific mitigation steps, and a `match` (CWE ids, an identity pattern or a Kyverno
 policy) that links scan findings to the threat.
