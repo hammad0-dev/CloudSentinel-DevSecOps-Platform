@@ -47,7 +47,7 @@ export default function Benefits() {
         <ul className="mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-6">
           {BENEFITS.map((b, i) => (
             <Reveal as="li" key={b.title} delay={i * 0.06} className={`lp-card lp-card-hover flex flex-col gap-4 rounded-2xl p-6 ${b.span} ${i === 4 ? "md:col-span-2" : ""}`}>
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#313131] bg-[#000000]">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-primary)]">
                 <b.icon size={22} weight="duotone" className="lp-accent" aria-hidden="true" />
               </span>
               <h3 className="heading-6">{b.title}</h3>

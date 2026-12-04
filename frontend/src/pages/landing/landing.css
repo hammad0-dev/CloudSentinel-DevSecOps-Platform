@@ -1,18 +1,18 @@
-/* Landing page only. Everything is scoped under .lp so the logged-in app keeps its own font and theme.
+/* Landing page only. Colors come from the shared palette in src/styles.css (:root). Everything is scoped under .lp so the logged-in app keeps its own font and theme.
    Values follow the landing-page-design skill: Tailwind type scale, named text styles, dark surfaces
    #000000 / #181818 / #1F1F1F / #272727 / #313131, base motion curve cubic-bezier(0.22, 1, 0.36, 1). */
 
 .lp {
-  --lp-bg: #000000;
-  --lp-surface: #181818;
-  --lp-surface-2: #1f1f1f;
-  --lp-line: #272727;
-  --lp-line-strong: #313131;
-  --lp-text: #ffffff;
-  --lp-muted: #a3a3a3;
-  --lp-accent: #14b8a6;
-  --lp-accent-hover: #0d9488;
-  --lp-ok: #22c55e; /* passed / success: never the teal accent */
+  --lp-bg: var(--bg-primary);
+  --lp-surface: var(--bg-secondary);
+  --lp-surface-2: var(--bg-tertiary);
+  --lp-line: var(--border-subtle);
+  --lp-line-strong: var(--border);
+  --lp-text: var(--text-primary);
+  --lp-muted: var(--text-secondary);
+  --lp-accent: var(--accent);
+  --lp-accent-hover: var(--accent-hover);
+  --lp-ok: var(--ok); /* passed / success: never the teal accent */
   --lp-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   font-family: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
@@ -24,7 +24,7 @@
   -webkit-font-smoothing: antialiased;
 }
 
-.lp ::selection { background: rgba(20, 184, 166, 0.35); }
+.lp ::selection { background: var(--selection); }
 
 /* ---- Text styles (skill B1). Large headings step down on small screens to another named style. ---- */
 .lp .heading-1 { font-size: 3.75rem; line-height: 1; font-weight: 600; letter-spacing: -0.025em; text-wrap: balance; }
@@ -77,10 +77,10 @@
   transition: background-color 300ms var(--lp-ease), color 300ms var(--lp-ease), border-color 300ms var(--lp-ease),
     transform 500ms var(--lp-ease);
 }
-.lp .lp-btn-primary { background: var(--lp-accent); color: #000000; }
+.lp .lp-btn-primary { background: var(--lp-accent); color: var(--accent-text-on); }
 .lp .lp-btn-primary:hover { background: var(--lp-accent-hover); transform: translateY(-2px); }
 .lp .lp-btn-secondary { background: var(--lp-surface); color: var(--lp-text); border: 1px solid var(--lp-line-strong); }
-.lp .lp-btn-secondary:hover { background: var(--lp-surface-2); border-color: #4a4a4a; transform: translateY(-2px); }
+.lp .lp-btn-secondary:hover { background: var(--lp-surface-2); border-color: var(--border-strong); transform: translateY(-2px); }
 .lp .lp-btn:active { transform: scale(0.98); }
 .lp .lp-btn-lg { padding: 0.75rem 1.5rem; }
 .lp .lp-btn .lp-btn-arrow { transition: transform 500ms var(--lp-ease); }

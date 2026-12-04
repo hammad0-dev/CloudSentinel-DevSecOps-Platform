@@ -18,7 +18,7 @@ export default function Landing() {
   useEffect(() => {
     const root = document.documentElement;
     const prev = root.style.backgroundColor;
-    root.style.backgroundColor = "#000000";
+    root.style.backgroundColor = "var(--bg-primary)";
     return () => {
       root.style.backgroundColor = prev;
     };

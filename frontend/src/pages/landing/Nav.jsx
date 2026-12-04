@@ -88,7 +88,7 @@ export default function Nav() {
       <header className="fixed inset-x-0 z-50 flex justify-center px-4" style={{ top: "calc(env(safe-area-inset-top, 0px) + 16px)" }}>
         <nav
           aria-label="Main"
-          className="flex w-full max-w-max items-center gap-6 rounded-full border border-[#272727] bg-[#181818]/70 py-2 pl-4 pr-2 backdrop-blur-md max-md:w-full max-md:max-w-none max-md:justify-between"
+          className="flex w-full max-w-max items-center gap-6 rounded-full border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] py-2 pl-4 pr-2 backdrop-blur-md max-md:w-full max-md:max-w-none max-md:justify-between"
         >
           <Link to="/" className="lp-link rounded-full text-white" aria-label="CloudSentinel home">
             <Brand />

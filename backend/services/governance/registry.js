@@ -27,6 +27,8 @@ function mapFinding(f) {
   const matched=refs.filter(r=>/^CWE-\d+$/.test(r)&&category.cwes.includes(Number(r.slice(4))));
   for(const reference of matched)add(category,`Published category CWE association: ${reference}`,reference);
  }
+ // Threat model rules name their OWASP Top 10 (2021) category explicitly.
+ if(f.source==='THREAT_MODEL')for(const r of refs.filter(x=>/^A\d{2}:2021$/.test(x))){const c=data.categories.find(x=>x.id===r);if(c)add(c,`Threat model rule reference: ${r}`,'THREAT_MODEL_RULE');}
  if(['DEPENDENCY','IMAGE'].includes(f.source)&&refs.some(r=>/^CVE-\d{4}-\d+$/.test(r))) {
   for(const id of ['A06:2021','A03:2025'])add(data.categories.find(c=>c.id===id),'Scanner records a known component CVE; component vulnerability indicator','KNOWN_COMPONENT_CVE');
  }
@@ -41,7 +43,7 @@ function mapFinding(f) {
  const associations=[];
  if(f.classification==='VULNERABILITY'&&['SAST','DEPENDENCY','IMAGE','DAST','ACTIVE_DAST'].includes(f.source)&&refs.some(r=>/^(CVE-\d{4}-\d+|CWE-\d+)$/.test(r)))associations.push(['CIS-16','Application Software Security','VERIFIED_VULNERABILITY']);
  if(f.source==='IAC'&&control)associations.push(['CIS-4','Secure Configuration',control.check]);
- if(refs.some(r=>['CWE-200','CWE-201','CWE-312','CWE-319','CWE-321','CWE-798'].includes(r)))associations.push(['CIS-3','Data Protection','EXPLICIT_DATA_PROTECTION_CWE']);
+ if(f.source!=='THREAT_MODEL'&&refs.some(r=>['CWE-200','CWE-201','CWE-312','CWE-319','CWE-321','CWE-798'].includes(r)))associations.push(['CIS-3','Data Protection','EXPLICIT_DATA_PROTECTION_CWE']);
  for(const [id,name,rule] of associations)mappings.set(`cis-controls-v8:${id}`,{framework:'CIS Controls',frameworkId:'cis-controls-v8',version:'8',id,name,kind:'CONTROL_ASSOCIATION',findingId:f.id?String(f.id):null,basis:`Internal evidence association: ${rule}. Indicates a potential control gap; not a whole-control or benchmark assessment.`,mappingRules:[rule],mappingSource:'CloudSentinel explicit association rules v1',reference:'https://www.cisecurity.org/controls/v8'});
  return [...mappings.values()];
 }

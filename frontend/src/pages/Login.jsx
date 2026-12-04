@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CheckCircle2, Eye, EyeOff, Lock, Mail, Shield } from "lucide-react";
 import { useGoogleLogin } from "@react-oauth/google";
@@ -6,6 +6,48 @@ import toast from "react-hot-toast";
 import api from "../utils/api";
 import { GMAIL_ONLY_MESSAGE, isGmailAddress } from "../utils/emailAllowedDomain";
 import { useAuth } from "../context/AuthContext";
+import { PRIVACY_URL, TERMS_URL } from "./landing/links";
+
+// Same rule as the landing footer: a legal link without a page is shown disabled, never as a dead link.
+function LegalLink({ href, children }) {
+  if (href) return <a href={href} target="_blank" rel="noreferrer" className="hover:text-[var(--text-primary)]">{children}</a>;
+  return <span className="text-[var(--text-disabled)] cursor-not-allowed" aria-disabled="true" title="Coming soon">{children} (coming soon)</span>;
+}
+
+// Real backend status from GET /api/health (no invented "operational" claim). It shows whether the API answers.
+function ApiStatus() {
+  const [state, setState] = useState("checking");
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .get("/health", { signal: controller.signal, timeout: 5000 })
+      .then((r) => setState(r.data?.ok === true ? "online" : "unreachable"))
+      .catch(() => { if (!controller.signal.aborted) setState("unreachable"); });
+    return () => controller.abort();
+  }, []);
+  const view = {
+    checking: { dot: "bg-[var(--text-tertiary)]", text: "Checking API…" },
+    online: { dot: "bg-[var(--ok)]", text: "API online" },
+    unreachable: { dot: "bg-[var(--bad)]", text: "API unreachable" },
+  }[state];
+  return (
+    <span role="status" aria-live="polite" data-api-status={state} className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-tertiary)] px-3 py-1 text-xs text-[var(--text-secondary)]">
+      <span className={`h-2 w-2 rounded-full ${view.dot}`} aria-hidden="true" />
+      {view.text}
+    </span>
+  );
+}
+
+// Chrome fills saved logins into editable fields on page load. The fields start read-only (never filled on load)
+// and become editable the moment the user points at or focuses one; clearing readOnly on pointerdown, before the
+// browser handles the click, lets that first click open the saved-login dropdown so password managers still work.
+function unlockOnInteract(setUnlocked) {
+  const unlock = (e) => {
+    e.currentTarget.readOnly = false;
+    setUnlocked(true);
+  };
+  return { onPointerDown: unlock, onFocus: unlock };
+}
 
 export default function Login() {
   const navigate = useNavigate();
@@ -16,6 +58,7 @@ export default function Login() {
     password: "",
   });
   const [showPassword, setShowPassword] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
@@ -67,20 +110,26 @@ export default function Login() {
           <span className="text-[var(--accent-blue)]">CloudSentinel</span>
         </div>
         <Link to="/landing" className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-          &lt; Back to Landing
+          &lt; Back to home
         </Link>
       </div>
 
       <div className="grid lg:grid-cols-[420px_1fr] min-h-[calc(100vh-48px)]">
         <div className="border-r border-[var(--border-subtle)] p-6 md:p-10 flex items-start justify-center">
           <form onSubmit={onSubmit} className="w-full max-w-sm bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-xl p-6 space-y-3">
-            <h2 className="text-4xl font-bold leading-none">Welcome Back</h2>
+            <h2 className="text-4xl font-bold leading-none">Welcome back</h2>
             <p className="text-sm text-[var(--text-secondary)] mb-4">Enter your credentials to access your security dashboard.</p>
 
-            <label className="text-xs text-[var(--text-secondary)]">Email</label>
+            <label htmlFor="login-email" className="text-xs text-[var(--text-secondary)]">Email</label>
             <div className="relative">
               <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" size={15} />
               <input
+                id="login-email"
+                name="email"
+                type="email"
+                autoComplete="username"
+                readOnly={!unlocked}
+                {...unlockOnInteract(setUnlocked)}
                 className="input input-with-icon-left w-full"
                 placeholder="name@gmail.com"
                 value={form.email}
@@ -89,12 +138,17 @@ export default function Login() {
             </div>
 
             <div className="flex items-center justify-between">
-              <label className="text-xs text-[var(--text-secondary)]">Password</label>
-              <Link to="/forgot-password" className="text-[11px] text-[var(--accent-blue)]">Forgot Password?</Link>
+              <label htmlFor="login-password" className="text-xs text-[var(--text-secondary)]">Password</label>
+              <Link to="/forgot-password" className="text-[11px] text-[var(--accent-blue)]">Forgot password?</Link>
             </div>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]" size={15} />
               <input
+                id="login-password"
+                name="password"
+                autoComplete="current-password"
+                readOnly={!unlocked}
+                {...unlockOnInteract(setUnlocked)}
                 type={showPassword ? "text" : "password"}
                 className="input input-with-icon-both w-full"
                 placeholder="••••••••"
@@ -116,12 +170,12 @@ export default function Login() {
             </label>
 
             <button className="primary-btn w-full mt-1" disabled={loading}>
-              {loading ? "Signing In..." : "Secure Login"}
+              {loading ? "Logging in…" : "Log in"}
             </button>
 
             <div className="relative py-2">
               <div className="border-t border-[var(--border-subtle)]" />
-              <span className="absolute left-1/2 -translate-x-1/2 -top-1.5 bg-[var(--bg-secondary)] px-3 text-[10px] text-[var(--text-secondary)] uppercase">
+              <span className="absolute left-1/2 -translate-x-1/2 -top-1.5 bg-[var(--bg-secondary)] px-3 text-[10px] text-[var(--text-secondary)]">
                 Or continue with
               </span>
             </div>
@@ -145,39 +199,40 @@ export default function Login() {
             <p className="text-xs text-center text-[var(--text-secondary)]">
               New to CloudSentinel?{" "}
               <Link className="text-[var(--accent-blue)]" to="/register">
-                Create Account
+                Create account
               </Link>
             </p>
           </form>
         </div>
 
-        <div className="hidden lg:flex flex-col justify-center p-12 bg-[radial-gradient(circle_at_top,_#172952_0%,_#0a1226_45%,_#050915_100%)]">
+        <div className="hidden lg:flex flex-col justify-center p-12 bg-[var(--bg-secondary)] border-l border-[var(--border-subtle)]">
           <div className="max-w-xl mx-auto">
             <div className="flex items-center justify-between">
               <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--bg-tertiary)] px-3 py-1 text-xs text-[var(--text-secondary)]">
-                Enterprise Cloud Security
+                For Python and Node.js apps on GitHub
               </span>
-              <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--bg-tertiary)] px-3 py-1 text-xs text-[var(--text-secondary)]">
-                System Status: Operational
-              </span>
+              <ApiStatus />
             </div>
             <h1 className="text-6xl font-bold leading-tight mt-6">
-              Secure Your
+              Secure your
               <br />
-              <span className="bg-gradient-to-r from-[var(--text-primary)] to-[var(--accent-blue)] bg-clip-text text-transparent">
-                Applications
+              <span className="bg-gradient-to-r from-[var(--text-primary)] to-[#9b9b9b] bg-clip-text text-transparent">
+                applications
               </span>
             </h1>
             <p className="text-[var(--text-secondary)] mt-4 text-2xl leading-relaxed">
-              CloudSentinel integrates threat modeling, CI/CD security scanning, and real-time monitoring to protect
-              your applications from code to cloud.
+              Connect a GitHub repository. On every push, CloudSentinel scans your code, dependencies, container image
+              and infrastructure, tests the running app in staging, and deploys it to AWS EKS once every security gate
+              passes.
             </p>
             <div className="grid grid-cols-2 gap-3 mt-8 text-sm">
               {[
-                "Automated CI/CD Pipeline",
-                "STRIDE Threat Modeling",
-                "SAST, DAST & Dependency",
-                "Kubernetes Enforcement",
+                "Scans on every push",
+                "ML SAST with CodeBERT",
+                "Trivy dependency, image and IaC scans",
+                "ML DAST on a staging cluster",
+                "Kyverno policy checks",
+                "OWASP Top 10 mapping",
               ].map((item) => (
                 <p key={item} className="flex items-center gap-2">
                   <CheckCircle2 size={14} className="text-[var(--accent-blue)]" />
@@ -185,21 +240,13 @@ export default function Login() {
                 </p>
               ))}
             </div>
-            <div className="mt-10 border-t border-[var(--border-subtle)] pt-6 text-[var(--text-secondary)] text-sm">
-              <p className="italic">
-                “The shift-left security approach provided by CloudSentinel reduced our vulnerability remediation time
-                by 65%.”
-              </p>
-              <p className="mt-2 text-xs">Hammad Ur Rehman · CISO, NexusScale Systems</p>
-            </div>
           </div>
         </div>
       </div>
 
       <div className="h-10 border-t border-[var(--border-subtle)] px-4 md:px-6 flex items-center justify-center text-[11px] text-[var(--text-secondary)] gap-6">
-        <span>Privacy Policy</span>
-        <span>Terms of Service</span>
-        <span>Security Audit</span>
+        <LegalLink href={PRIVACY_URL}>Privacy policy</LegalLink>
+        <LegalLink href={TERMS_URL}>Terms of service</LegalLink>
       </div>
     </div>
   );

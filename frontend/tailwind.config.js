@@ -6,12 +6,18 @@ export default {
       fontFamily: {
         sans: ["Inter", "sans-serif"],
       },
+      // Shared palette lives in src/styles.css (:root); these names read it so Tailwind and CSS stay in sync.
       colors: {
-        bgPage: "#0a0e1a",
-        bgCard: "#0f1629",
-        borderMain: "#1e2d4a",
-        textPrimary: "#e2e8f0",
-        textSecondary: "#64748b",
+        bgPage: "var(--bg-primary)",
+        bgCard: "var(--bg-secondary)",
+        bgInput: "var(--bg-tertiary)",
+        bgHover: "var(--bg-hover)",
+        borderMain: "var(--border)",
+        borderSubtle: "var(--border-subtle)",
+        textPrimary: "var(--text-primary)",
+        textSecondary: "var(--text-secondary)",
+        textTertiary: "var(--text-tertiary)",
+        accent: "var(--accent)",
       },
       keyframes: {
         fadeSlideIn: {

@@ -14,13 +14,14 @@ import { FileSources, NeedsFixPanel } from "./CICDPipeline";
 
 const display = (v) => (v === null || v === undefined || v === "" ? "—" : String(v));
 const safeUrl = (v) => { try { const u = new URL(v); return ["http:", "https:"].includes(u.protocol) ? u.href : null; } catch { return null; } };
-const RESULT = { PASSED: ["Passed", "ok"], BLOCKED: ["Blocked", "bad"], FAILED: ["Failed", "bad"], RUNNING: ["Running", "run"], NOT_RUN: ["Not run", "muted"], NEEDS_FIX: ["Needs fix", "warn"], SKIPPED: ["Skipped", "muted"] };
+const RESULT = { PASSED: ["Passed", "ok"], BLOCKED: ["Blocked", "bad"], FAILED: ["Failed", "bad"], RUNNING: ["Running", "run"], NOT_RUN: ["Not run", "muted"], NEEDS_FIX: ["Needs fix", "warn"], SKIPPED: ["Skipped", "muted"], COMPLETED: ["Completed", "info"] };
 const SCAN_KEYS = ["sast", "dependency", "iac", "image", "dast"];
 
 // Report stages -> timeline rows (Container image and Active DAST included, as recorded).
 export function reportTimeline(report) {
   return getStageRows(report).map((s) => {
     const [status, tone] = RESULT[s.result] || [String(s.result || "Unknown"), "muted"];
+    if (s.stage === "Threat model") return { name: s.stage, status, tone, duration: s.durationMs === null || s.durationMs === undefined ? null : s.duration, findings: s.result === "COMPLETED" ? `${s.threats} threats` : null, detail: s.reason || null };
     return { name: s.stage, status, tone, duration: s.durationMs === null || s.durationMs === undefined ? null : s.duration, findings: null, detail: [s.testEnvironment, s.engine !== "—" ? s.engine : null].filter(Boolean).join(" · ") || null };
   });
 }
@@ -78,13 +79,13 @@ export default function ExecutionReport() {
       <Kpi label="Status" value={<StatusPill tone={run.tone}>{run.label}</StatusPill>} hint={execution.triggered_by || null} />
       <Kpi label="Duration" value={execution.completed_at ? formatDuration(timing.durationMs) : "In progress"} hint={execution.started_at ? `Started ${new Date(execution.started_at).toLocaleString()}` : null} />
       <Kpi label="Detailed findings" value={getDetailedFindingCount(merged)} hint={`SAST summary: ${getSastSummaryCount(merged)}`} />
-      <Kpi label="Critical" value={Number(counts.bySeverity?.CRITICAL || 0)} tone={counts.bySeverity?.CRITICAL ? "bad" : undefined} />
-      <Kpi label="High" value={Number(counts.bySeverity?.HIGH || 0)} tone={counts.bySeverity?.HIGH ? "warn" : undefined} />
+      <Kpi label="Critical" value={Number(counts.bySeverity?.CRITICAL || 0)} tone={counts.bySeverity?.CRITICAL ? "critical" : undefined} />
+      <Kpi label="High" value={Number(counts.bySeverity?.HIGH || 0)} tone={counts.bySeverity?.HIGH ? "high" : undefined} />
       <Kpi label="Commit" value={source.commit ? <span className="mono text-base" title={source.commit}>{shortCommit(source.commit)}</span> : null} hint={source.branch || source.note || null} />
     </KpiGrid>
     <Card title="Pipeline stages" subtitle="Status and duration as recorded for this run">
       <StageTimeline stages={reportTimeline(merged)} label="Run stages" />
-      {execution.failure_reason && execution.status !== "NEEDS_FIX" ? <p role="alert" className="text-sm text-red-300 mt-3">{execution.failure_reason}</p> : null}
+      {execution.failure_reason && execution.status !== "NEEDS_FIX" ? <p role="alert" className="text-sm text-[var(--bad-text)] mt-3">{execution.failure_reason}</p> : null}
       <div className="mt-3"><FileSources rows={getFileSources(merged)} /></div>
     </Card>
     {needsFix.length ? <NeedsFixPanel view={{ problems: needsFix, summary: execution.failure_reason || "", instruction: "Fix the file and push again. The next push runs the pipeline again and continues to DAST and Promote when your files are valid." }} /> : null}

@@ -73,6 +73,16 @@ class PgStore {
   constructor(pool) { this.pool = pool; }
   async projectById(id) { return (await this.pool.query('SELECT id,user_id,name,repo_url,github_token,promote_target,promote_approval FROM projects WHERE id=$1', [id])).rows[0] || null; }
   async userEmail(userId) { return (await this.pool.query('SELECT email FROM users WHERE id=$1', [userId])).rows[0]?.email || null; }
+  // Recipient, timezone and the optional-email preference (migration 032); without the migration only the email.
+  async userContact(userId) {
+    try {
+      const r = (await this.pool.query('SELECT email, timezone, notify_pipeline_status FROM users WHERE id=$1', [userId])).rows[0];
+      return r ? { email: r.email, timezone: r.timezone || null, notifyPipelineStatus: r.notify_pipeline_status !== false } : { email: null };
+    } catch (e) {
+      if (e?.code !== '42703') throw e;
+      return { email: await this.userEmail(userId) };
+    }
+  }
   async latestExecution(projectId) { return (await this.pool.query(`SELECT ${RUN} FROM pipeline_executions WHERE project_id=$1 ORDER BY id DESC LIMIT 1`, [projectId])).rows[0] || null; }
   // needs_fix through to_jsonb: a database without migration 030 still answers (needs_fix null).
   async executionById(id) { return (await this.pool.query(`SELECT ${RUN}, to_jsonb(pipeline_executions)->'needs_fix' AS needs_fix FROM pipeline_executions WHERE id=$1`, [id])).rows[0] || null; }

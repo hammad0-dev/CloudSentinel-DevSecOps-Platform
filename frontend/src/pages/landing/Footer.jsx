@@ -9,7 +9,7 @@ function LegalLink({ href, children }) {
     return <a href={href} className="body-6 lp-link">{children}</a>;
   }
   return (
-    <span className="body-6 cursor-not-allowed text-[#6b6b6b]" aria-disabled="true" title="Coming soon">
+    <span className="body-6 cursor-not-allowed text-[var(--text-disabled)]" aria-disabled="true" title="Coming soon">
       {children} <span className="caption-5">(coming soon)</span>
     </span>
   );
@@ -60,7 +60,7 @@ export default function Footer() {
             </div>
           </nav>
         </div>
-        <div className="mt-12 flex flex-col gap-2 rounded-2xl border border-[#272727] px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-12 flex flex-col gap-2 rounded-2xl border border-[var(--border-subtle)] px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="caption-5 lp-muted">© {year} CloudSentinel</p>
           <p className="caption-5 lp-muted">A final year project at COMSATS University Islamabad</p>
         </div>

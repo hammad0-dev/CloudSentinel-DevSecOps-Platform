@@ -47,7 +47,7 @@ function RegisterDialog({ onClose, onCreated }) {
         {field("repositoryUrl", "GitHub repository URL", { placeholder: "https://github.com/owner/repository" })}
         {field("githubToken", "GitHub personal access token (private repositories only)", { type: "password", autoComplete: "off" })}
         <label className="block text-sm"><span className="text-[var(--text-secondary)]">Description (optional)</span><textarea className="input w-full mt-1 min-h-20" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-        {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-[var(--bad-text)]">{error}</p> : null}
         <div className="flex justify-end gap-2"><button type="button" className="secondary-btn" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="primary-btn min-w-40" disabled={saving}>{saving ? <><Loader2 size={14} className="inline mr-1 animate-spin" aria-hidden />Registering…</> : "Register project"}</button></div>
       </form>
     </div>
@@ -65,7 +65,7 @@ function DeleteDialog({ project, onClose, onDeleted }) {
     <section role="dialog" aria-modal="true" aria-labelledby="delete-title" className="card p-5 w-full max-w-md space-y-3">
       <h2 id="delete-title" className="font-semibold">Delete {project.name}?</h2>
       <p className="text-sm">The project, its scans and pipeline history are removed from CloudSentinel. The GitHub repository is not changed.</p>
-      {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-[var(--bad-text)]">{error}</p> : null}
       <div className="flex justify-end gap-2"><button className="secondary-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="danger-btn" disabled={busy} onClick={remove}>{busy ? "Deleting…" : "Delete project"}</button></div>
     </section>
   </div>;

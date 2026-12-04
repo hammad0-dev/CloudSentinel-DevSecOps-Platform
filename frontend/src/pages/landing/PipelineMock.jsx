@@ -18,7 +18,7 @@ const STATIC_STEP = 4; // reduced motion: DAST running, everything before it pas
 function StatusIcon({ state }) {
   if (state === "passed") return <CheckCircle size={20} weight="fill" className="lp-ok shrink-0" />;
   if (state === "running") return <CircleNotch size={20} weight="bold" className="lp-spin shrink-0 text-white" />;
-  return <Circle size={20} className="shrink-0 text-[#4a4a4a]" />;
+  return <Circle size={20} className="shrink-0 text-[var(--border-strong)]" />;
 }
 
 const LABEL = { passed: "Passed", running: "Running", waiting: "Waiting" };
@@ -63,10 +63,10 @@ export default function PipelineMock() {
             <span className="title-4">main</span>
             <span className="caption-5 lp-muted">push a3f9c1e</span>
           </div>
-          <span className="caption-4 rounded-full border border-[#313131] px-2 py-0.5 lp-muted">Example run</span>
+          <span className="caption-4 rounded-full border border-[var(--border)] px-2 py-0.5 lp-muted">Example run</span>
         </div>
 
-        <div className="mb-4 h-1 overflow-hidden rounded-full bg-[#272727]">
+        <div className="mb-4 h-1 overflow-hidden rounded-full bg-[var(--border-subtle)]">
           <div
             className="h-full origin-left rounded-full bg-[var(--lp-ok)] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
             style={{ transform: `scaleX(${passed / DONE})` }}
@@ -74,17 +74,17 @@ export default function PipelineMock() {
         </div>
 
         <div className="grid gap-4 md:grid-cols-5">
-          <ol className="rounded-lg bg-[#000000] md:col-span-3">
+          <ol className="rounded-lg bg-[var(--bg-primary)] md:col-span-3">
             {STAGES.map((s, i) => {
               const st = state(i);
               return (
-                <li key={s.name} className="flex items-center gap-3 border-[#1f1f1f] px-4 py-3 [&:not(:last-child)]:border-b">
+                <li key={s.name} className="flex items-center gap-3 border-[var(--bg-tertiary)] px-4 py-3 [&:not(:last-child)]:border-b">
                   <StatusIcon state={st} />
                   <div className="min-w-0 flex-1">
                     <p className={`title-4 ${st === "waiting" ? "lp-muted" : "text-white"}`}>{s.name}</p>
                     <p className="caption-5 truncate lp-muted">{s.tool}</p>
                   </div>
-                  <span className={`caption-3 ${st === "passed" ? "lp-ok" : st === "running" ? "text-white" : "text-[#6b6b6b]"}`}>
+                  <span className={`caption-3 ${st === "passed" ? "lp-ok" : st === "running" ? "text-white" : "text-[var(--text-disabled)]"}`}>
                     {LABEL[st]}
                   </span>
                 </li>
@@ -92,18 +92,18 @@ export default function PipelineMock() {
             })}
           </ol>
 
-          <div className="flex flex-col rounded-lg bg-[#000000] p-4 md:col-span-2">
+          <div className="flex flex-col rounded-lg bg-[var(--bg-primary)] p-4 md:col-span-2">
             <p className="caption-3 uppercase tracking-wide lp-muted">Security gate</p>
             <ul className="mt-3 flex flex-col gap-3">
               {STAGES.map((s, i) => (
                 <li key={s.gate} className={`flex items-start gap-2 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${i < step ? "opacity-100" : "opacity-40"}`}>
-                  <CheckCircle size={16} weight={i < step ? "fill" : "regular"} className={`mt-0.5 shrink-0 ${i < step ? "lp-ok" : "text-[#6b6b6b]"}`} />
+                  <CheckCircle size={16} weight={i < step ? "fill" : "regular"} className={`mt-0.5 shrink-0 ${i < step ? "lp-ok" : "text-[var(--text-disabled)]"}`} />
                   <span className="body-6">{s.gate}</span>
                 </li>
               ))}
             </ul>
             <div className="mt-auto pt-4">
-              <div className={`flex items-center gap-2 rounded-md border border-[#272727] px-3 py-2 transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${step >= DONE ? "opacity-100" : "opacity-0"}`}>
+              <div className={`flex items-center gap-2 rounded-md border border-[var(--border-subtle)] px-3 py-2 transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${step >= DONE ? "opacity-100" : "opacity-0"}`}>
                 <Globe size={16} className="lp-accent shrink-0" />
                 <span className="caption-4">Live URL ready and emailed to the owner</span>
               </div>
