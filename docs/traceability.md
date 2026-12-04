@@ -242,6 +242,7 @@ and limitations: `docs/threat-modeling.md`. Backend tests: `cd backend && npm ru
 | 3 | FR-11.3 | Specific, actionable mitigation steps and mapped controls in the detail | `frontend/src/pages/ThreatModel.jsx` (`ThreatDetail`) | `frontend/test/threat-model.spec.js` |
 | 3 | FR-11.4 | Each threat in at least one STRIDE category (rule filtering + `threats_stride_check`) | `backend/services/threatModel/stride.js`, `backend/migrations/033_threat_model.sql` | `backend/test/threat-model.test.js`, `backend/test/threat-model.integration.test.js` ("migration 033 refuses invalid rows") |
 | 3 | FR-11.5 | Browse threats: previous / next through the filtered list and the arrow keys; Escape closes | `frontend/src/pages/ThreatModel.jsx` (`ThreatDetail`), `frontend/src/utils/threatModel.js` (`neighbours`) | `frontend/test/threat-model.spec.js` ("…previous / next and arrow keys", "detail navigation follows the filtered list") |
+| 3, 12 | FE-x (governance import) | The THREAT_MODEL governance source never changes the security score, dashboard counts, OWASP compliance slots or the pipeline gate (each test has a scanner-finding control) | `backend/services/governance/{securityScore,query,normalize}.js`, `backend/services/projectSummary.js`, `backend/services/orchestrator.js` | `backend/test/threat-model-exclusion.test.js` |
 
 ### Secret rotation: any secret under the project prefix (`fix/secret-rotate-prefix`)
 
