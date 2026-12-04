@@ -200,20 +200,39 @@ function generateK8sManifests(projectName, imageTag, containerPort, stack = "unk
     if (!Number.isInteger(containerPort) || containerPort < 1024 || containerPort > 65535) throw new Error("EKS container ports must be 1024-65535");
     if (!/^p[1-9]\d*-(app|frontend|backend)$/.test(options.serviceAccountName || "")) throw new Error("A component service account is required");
   }
+  // Multi-component projects (docs/three-tier.md): healthPath = readiness probe path, servicePort = Service port,
+  // extraEnv = [{name, value}] set directly on the container (Minikube: only Deployment and Service are allowed),
+  // nginxTemplates = the image renders /etc/nginx/templates at start, so conf.d must be writable.
+  const healthPath = options.healthPath === undefined ? "/" : options.healthPath;
+  if (!/^\/[A-Za-z0-9._~\/-]{0,100}$/.test(healthPath)) throw new Error("Invalid health path");
+  const servicePort = options.servicePort === undefined ? 80 : options.servicePort;
+  if (!Number.isInteger(servicePort) || servicePort < 1 || servicePort > 65535) throw new Error("Invalid service port");
+  const extraEnv = (options.extraEnv || []).map(({ name, value }) => {
+    if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(name) || !/^[A-Za-z0-9.:\/_-]{1,200}$/.test(String(value))) throw new Error("Invalid environment variable");
+    return `
+            - name: ${name}
+              value: ${JSON.stringify(String(value))}`;
+  }).join("");
   const safeAppName = projectName.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 50);
   // UID matches the generated Dockerfile: 1000 for node/python, 10001 for java/static images (EKS images: 10001).
   const uid = eks ? 10001 : stackUid(stack);
   const owner = `project-${namespace.slice("cloudsentinel-p-".length)}`;
-  const nginxMounts = stack === "unknown" ? `
+  const nginx = stack === "unknown" || stack === "static";
+  const confD = options.nginxTemplates === true;
+  const nginxMounts = nginx ? `
             - name: nginx-cache
               mountPath: /var/cache/nginx
             - name: nginx-run
-              mountPath: /var/run` : "";
-  const nginxVolumes = stack === "unknown" ? `
+              mountPath: /var/run` + (confD ? `
+            - name: nginx-conf-d
+              mountPath: /etc/nginx/conf.d` : "") : "";
+  const nginxVolumes = nginx ? `
         - name: nginx-cache
           emptyDir: {}
         - name: nginx-run
-          emptyDir: {}` : "";
+          emptyDir: {}` + (confD ? `
+        - name: nginx-conf-d
+          emptyDir: {}` : "") : "";
   const secrets = eks ? (options.secrets || []) : [];
   for (const s of secrets) if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(s)) throw new Error("Invalid secret name");
   const envFrom = eks ? `
@@ -231,7 +250,7 @@ function generateK8sManifests(projectName, imageTag, containerPort, stack = "unk
           secret:
             secretName: ${s}
             defaultMode: 0440`).join("");
-  const serviceType = eks ? (options.serviceType || "ClusterIP") : "NodePort";
+  const serviceType = eks ? (options.serviceType || "ClusterIP") : (options.serviceType || "NodePort");
   if (!["ClusterIP", "LoadBalancer", "NodePort"].includes(serviceType)) throw new Error("Invalid service type");
   const serviceAnnotations = eks && serviceType === "LoadBalancer" ? `
   annotations:
@@ -277,7 +296,7 @@ spec:
             - name: PYTHONUNBUFFERED
               value: "1"
             - name: GUNICORN_CMD_ARGS
-              value: "--access-logfile - --error-logfile -"${envFrom}
+              value: "--access-logfile - --error-logfile -"${extraEnv}${envFrom}
           securityContext:
             runAsNonRoot: true${eks ? `
             runAsUser: ${uid}
@@ -302,7 +321,7 @@ spec:
               memory: "512Mi"
           readinessProbe:
             httpGet:
-              path: /
+              path: ${healthPath}
               port: ${containerPort}
             initialDelaySeconds: 10
             periodSeconds: 5
@@ -327,7 +346,7 @@ spec:
     app: ${safeAppName}
   ports:
     - protocol: TCP
-      port: 80
+      port: ${servicePort}
       targetPort: ${containerPort}
   type: ${serviceType}
 `;
@@ -446,6 +465,25 @@ async function deployProject(projectId, userId, options = {}) {
       fs.writeFileSync(path.join(cloneDir,'static.sha256'),manifest.files.map(f=>`${f.sha256}  ${f.path}`).join('\n')+'\n',{mode:0o600});
       const dockerfile=generateDockerfileContent('unknown',cloneDir).replace('COPY --chown=10001:10001 . /usr/share/nginx/html','RUN rm -rf /usr/share/nginx/html/*\nCOPY --chown=10001:10001 site/ /usr/share/nginx/html\nCOPY static.sha256 /opt/cloudsentinel-static.sha256\nRUN chmod 0444 /opt/cloudsentinel-static.sha256 && cd /usr/share/nginx/html && sha256sum -c /opt/cloudsentinel-static.sha256').replace('CMD ["nginx", "-g", "daemon off;"]','CMD '+JSON.stringify(['sh','-c','cd /usr/share/nginx/html && sha256sum -c /opt/cloudsentinel-static.sha256 && exec nginx -g "daemon off;"']));
       fs.writeFileSync(path.join(cloneDir,'Dockerfile'),dockerfile,{mode:0o600});
+    }
+
+    // Multi-component repository (frontend/ and backend/ folders, no Dockerfile at the root, classified three-tier):
+    // one image per component built from its own folder, every image scanned, both deployed (docs/three-tier.md).
+    // Repositories with a root Dockerfile, or without two component folders, never take this path.
+    if (!provenance?.artifact) {
+      const multi = require("./multiComponentDeploy");
+      const layout = await multi.detect(cloneDir);
+      if (layout) {
+        return await multi.deployComponents({
+          pool, execute, http: axios, cloneDir, project, namespace, imageIdentity, pipelineExecutionId, projectId, userId,
+          classification: layout.classification, sourceCommit, found: fileValidation.detect(cloneDir),
+          helpers: {
+            generateDockerfileContent, detectStack, generateK8sManifests, currentPodTemplateHash, selectCurrentPod, recordPolicyValidation,
+            kubernetesSecurity: { renderManifestWithImage, validateDeploymentSecurity, assertDeploymentImage },
+            scanContainerImage, serverDryRun, ensureProjectRbac, fileValidation,
+          },
+        });
+      }
     }
 
     // 3. Detect stack

@@ -154,3 +154,54 @@ test('confirm never overwrites a plan or infrastructure the administrator manage
     assert.equal(f.engine.calls.length, 0);
   }
 });
+
+// ---- a project that was never analyzed (engine state NOT_CONFIGURED) -------------------------------------------
+test('a never-analyzed project can be confirmed: NOT_CONFIGURED is an analyzable state (the button was refused for new projects)', async () => {
+  const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+  const { WorkloadInfrastructure } = require('../services/eksWorkloadEngine');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cs-notcfg-'));
+  try {
+    // what the real engine reports for a project without metadata.json
+    assert.equal((await new WorkloadInfrastructure({ root, source: async () => ({}) }).get(30)).status, 'NOT_CONFIGURED');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  const f = setup();
+  assert.equal((await f.engine.get(29)).status, 'NOT_CONFIGURED'); // the test engine now reports the same
+  const r = await f.service.confirm(await f.project(29), 3, {});
+  assert.equal(r.status, 'DEPLOYING');
+  await settle(f.service);
+  assert.equal((await f.store.currentDeployment(29)).status, 'ACTIVE');
+  assert.equal(f.engine.calls[0].name, 'analyze');
+});
+
+test('NOT_CONFIGURED also lets the status email through; other engine states still block', async () => {
+  const f = setup();
+  const ctx = await f.project(29);
+  assert.equal(await f.service.blocker(ctx), null);
+  for (const state of ['AWAITING_APPROVAL', 'APPLIED', 'APPLYING']) {
+    const g = setup(); const proj = await g.project(29);
+    Object.assign(g.engine.data[29] ||= { projectId: 29 }, { status: state });
+    assert.match(await g.service.blocker(proj) || '', new RegExp(`infrastructure is ${state} \\(managed manually\\)`));
+  }
+});
+
+// ---- a multi-component (three-tier) run promotes one image per component -------------------------------------------
+test('promoting the latest run of a three-tier project hands Promote one local image per component', async () => {
+  const tag = `cloudsentinel-p29-frontend:run-126-a,cloudsentinel-p29-backend:run-126-a`;
+  const f = setup({ executions: [{ id: 126, project_id: 29, status: 'COMPLETED', stages_completed: 'SAST, Dependency, IaC, Deploy, DAST', failure_reason: null, source_commit: 'c'.repeat(40), image_tag: tag, promote_result: null }],
+    deps: () => ({ images: { localId: async ref => `sha256:${/-frontend:/.test(ref) ? 'f' : 'b'}${'0'.repeat(63)}` } }) });
+  await f.service.confirm(await f.project(29), 3, {});
+  await settle(f.service);
+  assert.equal(f.promotes.length, 1);
+  assert.deepEqual(f.promotes[0].imageIds, { frontend: `sha256:f${'0'.repeat(63)}`, backend: `sha256:b${'0'.repeat(63)}` });
+  assert.equal(f.promotes[0].localImageId, `sha256:f${'0'.repeat(63)}`);
+});
+
+test('a multi-component run waits (does not promote) while one component image is missing locally', async () => {
+  const tag = `cloudsentinel-p29-frontend:run-126-a,cloudsentinel-p29-backend:run-126-a`;
+  const f = setup({ executions: [{ id: 126, project_id: 29, status: 'COMPLETED', stages_completed: 'SAST, Dependency, IaC, Deploy, DAST', failure_reason: null, source_commit: 'c'.repeat(40), image_tag: tag, promote_result: null }],
+    deps: () => ({ images: { localId: async ref => (/-backend:/.test(ref) ? null : `sha256:${'a'.repeat(64)}`) } }) });
+  await f.service.confirm(await f.project(29), 3, {});
+  await settle(f.service);
+  assert.equal(f.promotes.length, 0);
+  assert.ok(f.engine.audit.some(a => a.action === 'auto-promote' && a.result === 'WAITING'));
+});

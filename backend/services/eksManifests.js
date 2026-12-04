@@ -15,7 +15,9 @@ function check(re, value, what) { if (!re.test(String(value ?? ''))) throw fail(
 
 // component: an entry of classify().components; outputs: terraform output "components"[name];
 // database: terraform output "database" (or null); tag: image tag (never "latest").
-function generateEksManifests({ projectId, component, outputs, database = null, tag, backendHost = null, refreshInterval = '1m' }) {
+// backendHost/backendPort (frontend of a three-tier project): BACKEND_URL, BACKEND_HOST and BACKEND_PORT in the ConfigMap, with the
+// backend's port in the URL. servicePort (backend): the Service listens on that port, so the URL reaches it as written.
+function generateEksManifests({ projectId, component, outputs, database = null, tag, backendHost = null, backendPort = null, servicePort, refreshInterval = '1m' }) {
   if (!Number.isSafeInteger(projectId) || projectId < 1) throw fail('Invalid project');
   const name = check(/^(app|frontend|backend)$/, component.name, 'component');
   const ns = `cloudsentinel-p-${projectId}`, app = `p${projectId}-${name}`;
@@ -60,7 +62,15 @@ automountServiceAccountToken: false
     config.DB_PORT = String(check(/^(5432|3306)$/, database.port, 'database port'));
     config.DB_NAME = check(/^[a-z][a-z0-9_]{0,30}$/, database.db_name, 'database name');
   }
-  if (backendHost) config.BACKEND_URL = `http://${check(new RegExp(`^p${projectId}-backend$`), backendHost, 'backend service')}.${ns}.svc.cluster.local`;
+  if (backendHost) {
+    const host = `${check(new RegExp(`^p${projectId}-backend$`), backendHost, 'backend service')}.${ns}.svc.cluster.local`;
+    if (backendPort === null) config.BACKEND_URL = `http://${host}`;
+    else {
+      const bp = Number(check(/^[1-9]\d{3,4}$/, backendPort, 'backend port'));
+      if (bp > 65535) throw fail('Invalid backend port');
+      Object.assign(config, { BACKEND_URL: `http://${host}:${bp}`, BACKEND_HOST: host, BACKEND_PORT: String(bp) });
+    }
+  }
   docs.push(`apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -133,6 +143,11 @@ spec:
 
   const { deployment, service } = generateK8sManifests(app, `${repo}:${tag}`, port, component.stack, ns, {
     target: 'eks', serviceAccountName: app, secrets, serviceType: component.public ? 'LoadBalancer' : 'ClusterIP',
+    // Multi-component projects only (these fields exist only on their components): per-component probe path, backend
+    // Service port, nginx templates. Single-image output is unchanged.
+    ...(component.healthPath ? { healthPath: component.healthPath } : {}),
+    ...(servicePort ? { servicePort } : {}),
+    ...(component.nginxTemplates ? { nginxTemplates: true } : {}),
   });
   docs.push(deployment, service);
   docs.push(`apiVersion: autoscaling/v2

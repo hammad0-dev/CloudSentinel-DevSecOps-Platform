@@ -46,10 +46,10 @@ function instance() {
     mailer: new Mailer({ config: cfg, store }), links: new Links({ store }), kube,
     images: { localId: ref => dockerImageId(ref) },
     // Same entry point as the pipeline's Promote stage, for the run whose image is promoted.
-    promote: ({ project, run, localImageId }) => require('../promoteStage').runForPipeline({
+    promote: ({ project, run, localImageId, imageIds }) => require('../promoteStage').runForPipeline({
       pool, projectId: project.id, executionId: run.id, userId: project.user_id,
       stagesCompleted: String(run.stages_completed || '').split(',').map(s => s.trim()).filter(Boolean),
-      deployResult: { localImageId, sourceCommit: run.source_commit },
+      deployResult: { localImageId, sourceCommit: run.source_commit, ...(imageIds ? { imageIds } : {}) },
     }),
   });
   return singleton;

@@ -180,7 +180,13 @@ router.post("/scan/:projectId", auth, async (req, res) => {
     // the repository files only, so nothing is added there.
     if (!provenance?.artifact) {
       try {
-        const fileSources = require("../services/deployment").materializeForScan(cloneTarget, { projectId, projectName: project.name, promoteTarget: project.promote_target });
+        const dep = require("../services/deployment");
+        // Multi-component repository (frontend/ + backend/ folders): scan the per-component files the Deploy stage uses.
+        const componentSources = await require("../services/multiComponentDeploy").materializeComponents(cloneTarget, { projectId, generateDockerfileContent: dep.generateDockerfileContent, detectStack: dep.detectStack, generateK8sManifests: dep.generateK8sManifests, getProjectNamespace: dep.getProjectNamespace });
+        const fv = require("../services/fileValidation");
+        const fileSources = componentSources
+          ? { ...componentSources, terraform: fv.sources(fv.detect(cloneTarget), { promoteTarget: project.promote_target }).terraform }
+          : dep.materializeForScan(cloneTarget, { projectId, projectName: project.name, promoteTarget: project.promote_target });
         if (pipelineExecutionId) await pool.query("UPDATE pipeline_executions SET file_sources = $1 WHERE id = $2 AND project_id = $3", [JSON.stringify(fileSources), pipelineExecutionId, projectId]).catch(() => {});
       } catch (e) { console.warn("[iac-scan] generated files not added to the scan:", e.message); }
     }

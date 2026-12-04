@@ -362,7 +362,10 @@ class WorkloadInfrastructure {
     return comps.map(c => ({
       component: c.name, dir: c.dir, dockerfile: c.dockerfile === 'generated' ? W.generateDockerfile(c) : null,
       manifests: generateEksManifests({ projectId: project.id, component: c, outputs: data.outputs.components[c.name], database: data.outputs.database, tag,
-        backendHost: c.name === 'frontend' && backend ? `p${project.id}-backend` : null }),
+        backendHost: c.name === 'frontend' && backend ? `p${project.id}-backend` : null,
+        // The backend port is part of BACKEND_URL; the backend Service listens on it (three-tier classifications record backendPort).
+        backendPort: c.name === 'frontend' && backend && c.backendPort ? c.backendPort : null,
+        servicePort: c.name === 'backend' && comps.some(x => x.name === 'frontend' && x.backendPort) ? c.port : undefined }),
     }));
   }
 }
