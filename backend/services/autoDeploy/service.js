@@ -16,7 +16,7 @@
 //   -> email (b) -> engine apply -> ACTIVE (auto-destroy timer) -> promote the latest passing run's image if it is
 //   still present locally, otherwise the next passing run promotes it -> live load-balancer URL stored -> email
 //   "deployment ready" with the URL.
-const { templates, outcomeOf } = require('./emails');
+const { templates, outcomeOf, localizeTimes } = require('./emails');
 const { estimate, withinCap } = require('./cost');
 const { requiredStages, SUCCESS } = require('../promoteStage');
 const { namespaceFor } = require('./kube');
@@ -114,9 +114,21 @@ class AutoDeploy {
   cloudUrl(projectId, token) { return this.link(`/cloud?project=${projectId}${token ? `&link=${encodeURIComponent(token)}` : ''}`); }
   autoMode(project) { return project.promote_target === 'eks' && project.promote_approval === 'auto_after_gates'; }
 
+  // Owner emails: pipeline results are the one optional kind (users.notify_pipeline_status); every other kind
+  // (confirmation, deployment, destroy, cost) is always sent. Times are shown in the owner's timezone.
   async notifyOwner(project, kind, dedupeKey, message) {
-    const to = await this.store.userEmail(project.user_id).catch(() => null);
-    return this.mailer.send({ to, kind, dedupeKey, ...message });
+    const contact = await this.ownerContact(project.user_id);
+    if (kind === 'pipeline-status' && contact.notifyPipelineStatus === false) return { status: 'OPTED_OUT' };
+    const tz = contact.timezone;
+    const localized = tz ? { ...message, subject: localizeTimes(message.subject, tz), text: localizeTimes(message.text, tz), html: localizeTimes(message.html, tz) } : message;
+    return this.mailer.send({ to: contact.email, kind, dedupeKey, ...localized });
+  }
+  async ownerContact(userId) {
+    if (typeof this.store.userContact === 'function') {
+      const contact = await this.store.userContact(userId).catch(() => null);
+      if (contact) return contact;
+    }
+    return { email: await this.store.userEmail(userId).catch(() => null) };
   }
   async notifyAdmins(kind, dedupeKey, message) {
     for (const to of this.cfg.adminEmails) await this.mailer.send({ to, kind, dedupeKey, ...message });
