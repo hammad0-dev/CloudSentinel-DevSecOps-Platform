@@ -69,6 +69,7 @@ app.use("/api/auto-deploy", require("./routes/autoDeploy")); // on by default; 4
 app.use("/api/monitoring", require("./routes/monitoring"));
 app.use("/api/secrets", require("./routes/secrets"));
 app.use("/api/cluster", require("./routes/projectCluster")); // live EKS data for EKS projects, Minikube otherwise (owner only)
+app.use("/api/threat-model", require("./routes/threatModel")); // Module 3: threat modeling and attack surface (owner only)
 
 const healthPayload = { ok: true, service: "CloudSentinel API" };
 

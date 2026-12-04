@@ -1,7 +1,10 @@
 "use strict";
 const crypto=require('crypto');
 const {mapFinding}=require('./registry');
-const SOURCES=['SAST','DEPENDENCY','IAC','IMAGE','DAST','ACTIVE_DAST'];
+const SOURCES=['SAST','DEPENDENCY','IAC','IMAGE','DAST','ACTIVE_DAST','THREAT_MODEL'];
+// THREAT_MODEL (Module 3): modeled threats, not scanner findings. Listed only when that source is selected, never in
+// the security score, dashboard counts or the pipeline gate (query.js, securityScore.js, orchestrator.js).
+const THREAT_SOURCE='THREAT_MODEL';
 const SEVERITIES=['CRITICAL','HIGH','MEDIUM','LOW','INFO','UNKNOWN'];
 const STATUSES=['OPEN','RESOLVED','ACCEPTED_RISK','FALSE_POSITIVE'];
 function severity(value) {
@@ -38,6 +41,12 @@ function normalize(source,row,scan) {
   location=`${row.config_file||''}${row.start_line?`:${row.start_line}`:''}`;remediation=row.resolution;classification='MISCONFIGURATION';
   // Committed secrets from the IaC stage's Trivy secret scan (services/secretScan.js) are vulnerabilities, CWE-798.
   if(/^secret:/.test(String(row.misconfig_id||''))){classification='VULNERABILITY';references=['CWE-798'];}
+ } else if(source==='THREAT_MODEL') {
+  const ev=Array.isArray(row.evidence)?row.evidence[0]:null;
+  identity=row.rule_id||'threat';title=row.title;description=`${row.description||''} Impact: ${row.impact||''}`.trim();
+  location=`${row.component_name||row.component_id||''}${ev?.file?` (${ev.file}${ev.line?`:${ev.line}`:''})`:''}`;
+  remediation=row.mitigation;classification='HOTSPOT_REVIEW';
+  references=(row.references||[]).filter(r=>/^(CWE-\d+|A\d{2}:2021)$/i.test(r));
  } else {
   identity=row.plugin_id||row.attack_type||row.alert||'unknown';title=row.alert;description=row.alert;
   location=`${row.method||'GET'} ${safeEndpoint(row.endpoint)} ${row.param||''}`.trim();remediation=row.solution;
@@ -57,4 +66,4 @@ function normalize(source,row,scan) {
  f.evidence={sourceTable:scan.detailTable,sourceRecordId:String(row.id??row.finding_fingerprint??f.fingerprint),scanId:String(scan.scan_id),scanMode:clean(scan.mode),rule:f.identity,originalSeverity:clean(row.severity),issueType:clean(row.issue_type),hotspotReview:clean(row.hotspot_review)};
  return f;
 }
-module.exports={SOURCES,SEVERITIES,STATUSES,severity,normalize,clean};
+module.exports={SOURCES,SEVERITIES,STATUSES,THREAT_SOURCE,severity,normalize,clean};

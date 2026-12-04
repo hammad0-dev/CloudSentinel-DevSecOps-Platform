@@ -20,6 +20,7 @@ const methodology = 'Security score per project = 100 - 25 per Critical - 10 per
 function counts(findings) {
   const c = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 };
   for (const f of findings) {
+    if (f.source === 'THREAT_MODEL') continue; // modeled threats are not scanner findings and never lower the score
     if (!UNRESOLVED.has(f.status)) continue;
     const s = f.severity === 'UNKNOWN' ? 'MEDIUM' : f.severity;
     if (s in c) c[s]++;

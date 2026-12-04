@@ -14,7 +14,7 @@ import { deploymentView, runStatus, stageRows } from "../utils/views";
 import StagingAccess from "../components/StagingAccess";
 import DeployProgress from "../components/DeployProgress";
 
-export const FLOW = "SAST → Dependency → IaC → DAST → Promote";
+export const FLOW = "Threat model → SAST → Dependency → IaC → DAST → Promote";
 
 // NEEDS FIX panel: file, line, exact error and how to fix it; "fix the file and push again".
 export function NeedsFixPanel({ view }) {
@@ -41,10 +41,11 @@ export function timelineStages({ pipeline, report, deployment, projectId }) {
   const testEnv = testEnvironmentView(pipeline, deployment);
   const needsFix = needsFixView(pipeline);
   const q = `?projectId=${projectId}&executionId=${pipeline?.id}`;
-  const links = { SAST: `/projects/${projectId}/sast${q}`, Dependency: `/dependencies${q}`, IaC: `/iac${q}`, DAST: `/projects/${projectId}/dast${q}` };
+  const links = { "Threat model": `/threat-model?project=${projectId}`, SAST: `/projects/${projectId}/sast${q}`, Dependency: `/dependencies${q}`, IaC: `/iac${q}`, DAST: `/projects/${projectId}/dast${q}` };
   return stageRows(report, { pipeline, promote }).map((s) => {
     const row = { ...s, duration: duration(s.durationMs), to: report && links[s.name] ? links[s.name] : undefined };
     if (s.findings !== null && s.findings !== undefined) row.findings = s.critical ? `${s.findings} (${s.critical} critical)` : String(s.findings);
+    if (s.name === "Threat model" && s.findings !== null && s.findings !== undefined) row.findings = `${s.findings} threat${s.findings === 1 ? "" : "s"}${s.critical ? ` (${s.critical} critical)` : ""}`;
     if (s.name === "DAST") {
       if (needsFix && s.status === "Not run") Object.assign(row, { status: "Needs fix", tone: "warn" });
       row.detail = <span className="space-y-0.5 block"><span className="block">{testEnv.label}</span>{testEnv.stagingUrl ? <span className="block break-all">Staging URL: {testEnv.stagingUrl}</span> : null}</span>;

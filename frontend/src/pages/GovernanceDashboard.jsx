@@ -11,7 +11,7 @@ import SeverityBadge from '../components/SeverityBadge';
 import ComplianceOverview from '../components/ComplianceOverview';
 import { CATEGORY_FILLS, SERIES_COLOR, SEVERITY_FILL, axisProps, gridProps, legendProps, tooltipProps } from "../utils/chartTheme";
 
-const sources=['SAST','DEPENDENCY','IAC','IMAGE','DAST','ACTIVE_DAST'];
+const sources=['SAST','DEPENDENCY','IAC','IMAGE','DAST','ACTIVE_DAST','THREAT_MODEL']; // THREAT_MODEL: modeled threats (Module 3), listed only when selected
 const severities=['CRITICAL','HIGH','MEDIUM','LOW','INFO','UNKNOWN'];
 const statuses=['OPEN','RESOLVED','ACCEPTED_RISK','FALSE_POSITIVE'];
 // Severity slices are colored by name, so CRITICAL is always red whatever order the data comes in.

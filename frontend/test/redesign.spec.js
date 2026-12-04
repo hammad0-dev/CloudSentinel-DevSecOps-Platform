@@ -69,7 +69,7 @@ test('dashboard: one summary request; KPIs, open findings and deployment per pro
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Security overview' })).toBeVisible();
   const nav = page.getByRole('complementary', { name: 'Main navigation' });
-  await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Projects', 'CI/CD', 'SAST', 'Dependency / SBOM', 'IaC', 'DAST', 'Kubernetes', 'Cloud', 'Monitoring', 'Secrets', 'Compliance', 'Settings']);
+  await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Projects', 'CI/CD', 'Threat model', 'SAST', 'Dependency / SBOM', 'IaC', 'DAST', 'Kubernetes', 'Cloud', 'Monitoring', 'Secrets', 'Compliance', 'Settings']);
   await expect(page.getByText('64/100')).toBeVisible();
   const table = page.getByRole('table', { name: 'Project status' });
   await expect(table.getByRole('row', { name: /FIXTURE shop/ })).toContainText('Needs fix');

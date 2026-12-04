@@ -73,6 +73,7 @@ export function latestRuns(byProject, limit = 8) {
 const RESULT = {
   PASSED: ["Passed", "ok"], FAILED: ["Failed", "bad"], BLOCKED: ["Blocked", "bad"], RUNNING: ["Running", "run"],
   NOT_RUN: ["Not run", "muted"], SKIPPED: ["Skipped", "muted"], NEEDS_FIX: ["Needs fix", "warn"], ERROR: ["Error", "bad"],
+  COMPLETED: ["Completed", "info"], // Threat model: informational, never passes or blocks
 };
 const SCAN_TOTAL = {
   SAST: (s) => s?.total_issues, Dependency: (s) => sumSev(s), IaC: (s) => s?.total_findings, DAST: (s) => s?.total_findings,
@@ -93,6 +94,12 @@ export function stageRows(report, { pipeline, promote } = {}) {
     return { name, status, tone, durationMs: st?.durationMs ?? null, findings: total === undefined || total === null ? null : Number(total),
       critical: scan ? Number(scan.critical || 0) : null, high: scan ? Number(scan.high || 0) : null, testEnvironment: st?.testEnvironment || null };
   });
+  // Threat model (Module 3) first, when the run has one: threats instead of findings, the skip reason as detail.
+  const tm = stages.find((s) => s.stage === "Threat model");
+  if (tm) {
+    const [status, tone] = RESULT[String(tm.result || "").toUpperCase()] || [tm.result, "muted"];
+    rows.unshift({ name: "Threat model", status, tone, durationMs: tm.durationMs ?? null, findings: tm.result === "COMPLETED" ? Number(tm.threats || 0) : null, critical: Number(tm.bySeverity?.CRITICAL || 0), detail: tm.result === "SKIPPED" && tm.reason ? String(tm.reason).slice(0, 200) : tm.result === "COMPLETED" ? `Not covered: ${Number(tm.byStatus?.NOT_COVERED || 0)}` : null });
+  }
   const promoteStage = stages.find((s) => s.stage === "Promote");
   if (promote) rows.push({ name: "Promote", status: promote.status, tone: promoteTone(promote.raw), durationMs: promoteStage?.durationMs ?? null, findings: null, detail: promote.detail });
   return rows;
