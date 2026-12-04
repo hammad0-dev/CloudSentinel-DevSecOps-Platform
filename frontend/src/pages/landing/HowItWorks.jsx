@@ -48,7 +48,7 @@ export default function HowItWorks() {
           {STEPS.map((s, i) => (
             <Reveal as="li" key={s.title} delay={i * 0.06} className="lp-card lp-card-hover grid gap-4 rounded-2xl p-6 md:grid-cols-12 md:items-center md:gap-6">
               <div className="flex items-center gap-4 md:col-span-4">
-                <span className="caption-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#313131] bg-[#000000] lp-accent" aria-hidden="true">
+                <span className="caption-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-primary)] lp-accent" aria-hidden="true">
                   {String(i + 1).padStart(2, "0")}
                 </span>
                 <h3 className="heading-6 flex items-center gap-2">
@@ -59,7 +59,7 @@ export default function HowItWorks() {
               <p className="body-6 lp-muted md:col-span-5">{s.body}</p>
               <ul className="flex flex-wrap gap-2 md:col-span-3 md:justify-end" aria-label="Tools">
                 {s.tools.map((t) => (
-                  <li key={t} className="caption-4 rounded-full border border-[#313131] px-2 py-0.5 lp-muted">{t}</li>
+                  <li key={t} className="caption-4 rounded-full border border-[var(--border)] px-2 py-0.5 lp-muted">{t}</li>
                 ))}
               </ul>
             </Reveal>

@@ -10,8 +10,10 @@ import { useProjectSelection } from "../lib/projectSelection";
 import { Kpi, KpiGrid, ProjectSelector, SelectionGate, StatusPill } from "../components/ui";
 import SeverityBadge from "../components/SeverityBadge";
 import liveApi from "../lib/api";
+import { CATEGORY_FILLS, tooltipProps } from "../utils/chartTheme";
 
-const PIE_COLORS = ["#d06060", "#c89b3c", "#3e8f63", "#a9b4ad", "#8f79c6"];
+// Licenses carry no security meaning: brand teal and neutral grays only.
+const PIE_COLORS = CATEGORY_FILLS;
 const SEV_ORDER = { CRITICAL: 1, HIGH: 2, MEDIUM: 3, LOW: 4, NONE: 5, UNKNOWN: 6 };
 
 export default function Dependencies() {
@@ -107,12 +109,12 @@ export default function Dependencies() {
         )
         .join("");
       const html = `<!doctype html><html><head><meta charset="utf-8" /><title>Dependency Report</title><style>
-        body{font-family:Inter,system-ui,sans-serif;background:#0f1412;color:#e7efe9;margin:24px}
-        h1,h2{margin:0 0 8px}.muted{color:#a9b4ad}
-        .card{background:#1a211e;border:1px solid #2f3934;border-radius:8px;padding:14px;margin:14px 0}
+        body{font-family:Inter,system-ui,sans-serif;background:#000000;color:#ffffff;margin:24px}
+        h1,h2{margin:0 0 8px}.muted{color:#a3a3a3}
+        .card{background:#181818;border:1px solid #272727;border-radius:8px;padding:14px;margin:14px 0}
         .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-        .kpi{background:#232b27;border:1px solid #3a4740;border-radius:8px;padding:10px}
-        table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #2f3934;padding:8px;text-align:left}th{background:#232b27}
+        .kpi{background:#1f1f1f;border:1px solid #313131;border-radius:8px;padding:10px}
+        table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #272727;padding:8px;text-align:left}th{background:#1f1f1f}
       </style></head><body>
         <h1>CloudSentinel Dependency Report</h1>
         <p class="muted">Generated at: ${new Date(r.data?.generatedAt || Date.now()).toLocaleString()}</p>
@@ -189,8 +191,8 @@ export default function Dependencies() {
       <KpiGrid>
         <Kpi label="Packages" icon={Package} value={sum ? sum.packages : null} hint={sum ? null : "No completed scan yet"} />
         <Kpi label="Vulnerabilities" icon={AlertTriangle} value={sum ? sum.total : null} hint={sum && sum.rawRecords > sum.total ? `${sum.rawRecords} scanner records, ${sum.rawRecords - sum.total} duplicates merged` : null} />
-        <Kpi label="Critical" icon={ShieldAlert} value={sum ? sum.critical : null} tone={sum?.critical ? "bad" : undefined} />
-        <Kpi label="High" value={sum ? sum.high : null} tone={sum?.high ? "warn" : undefined} />
+        <Kpi label="Critical" icon={ShieldAlert} value={sum ? sum.critical : null} tone={sum?.critical ? "critical" : undefined} />
+        <Kpi label="High" value={sum ? sum.high : null} tone={sum?.high ? "high" : undefined} />
         <Kpi label="Medium / low" value={sum ? sum.medium + sum.low : null} />
         <Kpi label="Scan status" value={scan ? <StatusPill tone={scan.status === "COMPLETED" ? "ok" : scan.status === "FAILED" ? "bad" : "run"}>{scan.status}</StatusPill> : null} hint={scan?.completed_at ? new Date(scan.completed_at).toLocaleString() : null} />
       </KpiGrid>
@@ -200,7 +202,7 @@ export default function Dependencies() {
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`px-3 py-1.5 rounded-md text-sm border transition-all ${tab === t ? "border-[var(--accent-green)] text-[var(--accent-green)] bg-[rgba(62,143,99,0.12)]" : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"}`}
+            className={`px-3 py-1.5 rounded-md text-sm border transition-all ${tab === t ? "border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"}`}
           >
             {t}
           </button>
@@ -211,7 +213,7 @@ export default function Dependencies() {
         <div className="card p-8 text-center text-[var(--text-secondary)]">Loading scan results...</div>
       ) : !data ? (
         <div className="card p-10 text-center">
-          <Package className="mx-auto mb-3 text-[var(--accent-green)]" size={34} />
+          <Package className="mx-auto mb-3 text-[var(--accent)]" size={34} />
           <p className="font-semibold mb-1">No dependency scan yet</p>
           <p className="text-sm text-[var(--text-secondary)] mb-4">Run a scan to detect vulnerable dependencies and generate SBOM.</p>
           <button className="primary-btn" onClick={runScan} disabled={Boolean(executionId) || scanning || !selected}>
@@ -298,7 +300,7 @@ export default function Dependencies() {
                     <Pie data={licenseData} dataKey="value" nameKey="name" innerRadius={60} outerRadius={90}>
                       {licenseData.map((l) => <Cell key={l.name} fill={l.color} />)}
                     </Pie>
-                    <Tooltip contentStyle={{ background: "var(--bg-tertiary)", border: "1px solid var(--border-subtle)" }} />
+                    <Tooltip {...tooltipProps} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -313,7 +315,7 @@ export default function Dependencies() {
                   </div>
                 ))}
                 {licenseData.some((l) => l.name.toUpperCase().includes("GPL")) && (
-                  <div className="mt-4 p-3 rounded-md border border-[var(--accent-yellow)] bg-[rgba(200,155,60,0.10)] text-[var(--accent-yellow)] text-sm">
+                  <div className="mt-4 p-3 rounded-md border border-[var(--accent-yellow)] bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] text-[var(--accent-yellow)] text-sm">
                     GPL-licensed packages may require source disclosure.
                   </div>
                 )}

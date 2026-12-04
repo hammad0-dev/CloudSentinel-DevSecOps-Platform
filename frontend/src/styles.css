@@ -2,23 +2,44 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ---- Shared palette: the landing page (pages/landing/landing.css) and the app both read these. ----
+   Surfaces and accent come from the landing page (landing-page-design skill). Existing variable names are kept so
+   nothing breaks; --accent-blue is the brand accent and is now teal. Severity and status colors are separate from
+   the accent: teal never means "passed". All text colors pass WCAG AA on every surface below. */
 :root {
-  --bg-primary: #050915;
-  --bg-secondary: #0b1220;
-  --bg-tertiary: #121b2e;
-  --bg-hover: #17233a;
-  --border: #24324d;
-  --border-subtle: #1b2942;
-  --accent-blue: #4f7cff;
-  --accent-blue-hover: #3f6af0;
-  --accent-green: #3fbf9b;
-  --accent-yellow: #d4a24a;
-  --accent-red: #e06666;
-  --accent-purple: #8d7bff;
-  --text-primary: #e6ecff;
-  --text-secondary: #a6b4d6;
-  --text-tertiary: #7f8db3;
+  /* surfaces */
+  --bg-primary: #000000;   /* page */
+  --bg-secondary: #181818; /* cards, sidebar */
+  --bg-tertiary: #1f1f1f;  /* inputs, table heads, nested panels */
+  --bg-elevated: #1f1f1f;  /* modals, toasts, menus */
+  --bg-hover: #272727;     /* hovered rows and items */
+  --bg-canvas: #000000;    /* tracks, log streams, wells inside cards */
+  /* borders */
+  --border-subtle: #272727;
+  --border: #313131;
+  --border-strong: #4a4a4a;
+  /* text */
+  --text-primary: #ffffff;
+  --text-secondary: #a3a3a3;
+  --text-tertiary: #8f8f8f; /* landing's #6b6b6b fails AA for body text; used only for disabled text below */
+  --text-disabled: #6b6b6b;
+  /* brand accent */
+  --accent-blue: #14b8a6;
+  --accent-blue-hover: #0d9488;
+  --accent: var(--accent-blue);
+  --accent-hover: var(--accent-blue-hover);
+  --accent-text-on: #000000;
+  --accent-soft: rgba(20, 184, 166, 0.12);
+  --selection: rgba(20, 184, 166, 0.35);
+  --focus-ring: #14b8a6;
+  /* status (old names kept) */
+  --accent-green: #22c55e;  /* passed / success */
+  --accent-yellow: #eab308; /* warning */
+  --accent-red: #ef4444;    /* failure / critical */
+  --accent-purple: #a3a3a3; /* was "running"; running is neutral gray, as on the landing page */
 }
+
+::selection { background: var(--selection); }
 
 html,
 body,
@@ -38,25 +59,39 @@ body {
   border: 1px solid var(--border-subtle);
 }
 
+/* Buttons match the landing page: filled teal with dark text, outlined secondary. */
 .primary-btn {
   @apply px-3 py-2 rounded-md font-medium transition-all;
-  background: var(--accent-blue);
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-text-on);
 }
 
 .primary-btn:hover {
-  background: var(--accent-blue-hover);
+  background: var(--accent-hover);
+}
+
+.primary-btn:disabled,
+.secondary-btn:disabled,
+.danger-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .secondary-btn {
   @apply px-3 py-2 rounded-md font-medium transition-all;
   border: 1px solid var(--border);
   color: var(--text-primary);
-  background: var(--bg-tertiary);
+  background: var(--bg-secondary);
 }
 
 .secondary-btn:hover {
-  background: var(--bg-hover);
+  background: var(--bg-tertiary);
+  border-color: var(--border-strong);
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
 }
 
 .danger-btn {
@@ -79,8 +114,34 @@ body {
 }
 
 .input:focus {
-  border-color: var(--accent-blue);
-  box-shadow: 0 0 0 2px rgba(47, 129, 247, 0.2);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.input::placeholder {
+  color: var(--text-tertiary);
+}
+
+/* Browser autofill: keep the dark input instead of the light-blue box. The background cannot be overridden
+   directly, so a large inset shadow in the input color covers it; the long transition stops Chrome from
+   flashing its own background back in. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--text-primary);
+  caret-color: var(--accent);
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-tertiary) inset;
+  box-shadow: 0 0 0 1000px var(--bg-tertiary) inset;
+  transition: background-color 9999s ease-out 0s;
+}
+input:autofill {
+  caret-color: var(--accent);
+  box-shadow: 0 0 0 1000px var(--bg-tertiary) inset;
+}
+.input:-webkit-autofill:focus {
+  box-shadow: 0 0 0 1000px var(--bg-tertiary) inset, 0 0 0 2px var(--accent-soft);
 }
 
 .input-with-icon-left {
@@ -134,7 +195,8 @@ body {
 }
 
 .skeleton {
-  background: linear-gradient(90deg, #202824 25%, #2a342f 37%, #202824 63%);
+  /* shimmer sweep between two flat surface grays (a loading effect, not a background gradient) */
+  background: linear-gradient(90deg, var(--bg-tertiary) 25%, var(--bg-hover) 37%, var(--bg-tertiary) 63%);
   background-size: 400% 100%;
   animation: pulse-shimmer 1.4s ease infinite;
   border-radius: 6px;
@@ -180,10 +242,13 @@ body {
 }
 
 /* ---- CloudSentinel design kit (components/ui.jsx) ------------------------------------------------------------ */
+/* Security meaning colors: the same everywhere, never the brand accent. *-text variants are lighter where the base
+   color is below 4.5:1 on the darker surfaces. */
 :root {
-  --sev-critical: #f0506e; --sev-high: #f08a4b; --sev-medium: #e0b341; --sev-low: #5b9cf5; --sev-info: #8a97b8;
-  --ok: #3fbf9b; --warn: #e0b341; --bad: #f0506e; --info: #5b9cf5; --run: #8d7bff;
-  --bg-canvas: #070c19;
+  --sev-critical: #ef4444; --sev-high: #f97316; --sev-medium: #eab308; --sev-low: #3b82f6; --sev-info: #a3a3a3;
+  --sev-critical-text: #f87171; --sev-high-text: #f97316; --sev-medium-text: #eab308; --sev-low-text: #60a5fa; --sev-info-text: #a3a3a3;
+  --ok: #22c55e; --warn: #eab308; --bad: #ef4444; --info: #a3a3a3; --run: #e5e5e5;
+  --bad-text: #f87171;
 }
 .app-layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
 .app-main { min-width: 0; padding: 1.25rem 1.5rem 3rem; }
@@ -191,7 +256,7 @@ body {
 .side-nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--bg-secondary); border-right: 1px solid var(--border-subtle); }
 .side-link { display: flex; align-items: center; gap: .65rem; height: 2.25rem; padding: 0 .75rem; border-radius: .4rem; font-size: .875rem; color: var(--text-secondary); }
 .side-link:hover { background: var(--bg-hover); color: var(--text-primary); }
-.side-link[aria-current="page"] { background: rgba(79, 124, 255, .14); color: #fff; box-shadow: inset 2px 0 0 var(--accent-blue); }
+.side-link[aria-current="page"] { background: var(--accent-soft); color: var(--text-primary); box-shadow: inset 2px 0 0 var(--accent); }
 .side-group { margin-top: .75rem; padding: 0 .75rem .25rem; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--text-tertiary); }
 .side-sub { padding-left: 2.1rem; height: 2rem; font-size: .82rem; }
 .page-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem 1rem; margin-bottom: 1.1rem; }
@@ -199,17 +264,18 @@ body {
 .card-title { font-size: .95rem; font-weight: 600; }
 .kpi-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); }
 .kpi-value { font-size: 1.65rem; font-weight: 700; margin-top: .35rem; font-variant-numeric: tabular-nums; line-height: 1.15; }
-.tone-ok { color: var(--ok); } .tone-warn { color: var(--warn); } .tone-bad { color: var(--bad); } .tone-info { color: var(--info); } .tone-run { color: var(--run); } .tone-muted { color: var(--text-tertiary); }
+.tone-ok { color: var(--ok); } .tone-warn { color: var(--warn); } .tone-bad { color: var(--bad-text); } .tone-info { color: var(--info); } .tone-run { color: var(--run); } .tone-muted { color: var(--text-tertiary); }
+.tone-critical { color: var(--sev-critical-text); } .tone-high { color: var(--sev-high-text); } .tone-medium { color: var(--sev-medium-text); } .tone-low { color: var(--sev-low-text); }
 .sev { display: inline-flex; align-items: center; gap: .15rem; padding: .1rem .5rem; border-radius: 999px; font-size: .72rem; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
-.sev-critical { background: color-mix(in srgb, var(--sev-critical) 22%, transparent); color: #ffd0d9; border-color: color-mix(in srgb, var(--sev-critical) 60%, transparent); }
-.sev-high { background: color-mix(in srgb, var(--sev-high) 18%, transparent); color: #ffd9c2; border-color: color-mix(in srgb, var(--sev-high) 45%, transparent); }
-.sev-medium { background: color-mix(in srgb, var(--sev-medium) 16%, transparent); color: #f6e3a8; border-color: color-mix(in srgb, var(--sev-medium) 40%, transparent); }
-.sev-low { background: color-mix(in srgb, var(--sev-low) 16%, transparent); color: #cfe0ff; border-color: color-mix(in srgb, var(--sev-low) 40%, transparent); }
-.sev-info { background: color-mix(in srgb, var(--sev-info) 14%, transparent); color: #d5dbea; border-color: color-mix(in srgb, var(--sev-info) 35%, transparent); }
+.sev-critical { background: color-mix(in srgb, var(--sev-critical) 22%, transparent); color: color-mix(in srgb, var(--sev-critical) 30%, white); border-color: color-mix(in srgb, var(--sev-critical) 60%, transparent); }
+.sev-high { background: color-mix(in srgb, var(--sev-high) 18%, transparent); color: color-mix(in srgb, var(--sev-high) 30%, white); border-color: color-mix(in srgb, var(--sev-high) 45%, transparent); }
+.sev-medium { background: color-mix(in srgb, var(--sev-medium) 16%, transparent); color: color-mix(in srgb, var(--sev-medium) 30%, white); border-color: color-mix(in srgb, var(--sev-medium) 40%, transparent); }
+.sev-low { background: color-mix(in srgb, var(--sev-low) 16%, transparent); color: color-mix(in srgb, var(--sev-low) 30%, white); border-color: color-mix(in srgb, var(--sev-low) 40%, transparent); }
+.sev-info { background: color-mix(in srgb, var(--sev-info) 14%, transparent); color: color-mix(in srgb, var(--sev-info) 30%, white); border-color: color-mix(in srgb, var(--sev-info) 35%, transparent); }
 .pill { display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 600; border: 1px solid; white-space: nowrap; width: fit-content; }
 .pill-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
 .pill-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); }
-.pill-bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.pill-bad { color: var(--bad-text); border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .pill-info { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, transparent); background: color-mix(in srgb, var(--info) 10%, transparent); }
 .pill-run { color: var(--run); border-color: color-mix(in srgb, var(--run) 45%, transparent); background: color-mix(in srgb, var(--run) 10%, transparent); }
 .pill-muted { color: var(--text-secondary); border-color: var(--border); background: transparent; }
@@ -228,7 +294,7 @@ body {
 .stage-muted { opacity: .7; }
 .stage-arrow { position: absolute; right: -.85rem; top: 1rem; color: var(--text-tertiary); flex: none; z-index: 1; }
 .stage-meta { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem; font-size: .72rem; }
-.stage-meta dt { color: var(--text-tertiary); } .stage-meta dd { font-variant-numeric: tabular-nums; }
+.stage-meta dt { color: var(--text-secondary); } /* tertiary is under 4.5:1 on tinted and dimmed stage cards */ .stage-meta dd { font-variant-numeric: tabular-nums; }
 .table-wrap { overflow-x: auto; }
 .data-table { width: 100%; font-size: .85rem; border-collapse: collapse; }
 .data-table th { text-align: left; font-weight: 500; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-tertiary); padding: .5rem .65rem; border-bottom: 1px solid var(--border); white-space: nowrap; }

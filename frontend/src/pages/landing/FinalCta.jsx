@@ -23,7 +23,7 @@ export default function FinalCta() {
           <p className="caption-5 lp-muted">No credit card. Nothing reaches the cloud until you confirm the architecture.</p>
           <p className="body-6 lp-muted">
             Already have an account?{" "}
-            <Link to="/login" className="lp-link body-5 text-white underline decoration-[#4a4a4a] underline-offset-4 hover:decoration-white">
+            <Link to="/login" className="lp-link body-5 text-white underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-white">
               Log in
             </Link>
           </p>

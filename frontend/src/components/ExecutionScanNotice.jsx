@@ -10,8 +10,8 @@ export default function ExecutionScanNotice() {
   return <div className="card p-4 mb-6 flex flex-wrap items-center justify-between gap-3 text-sm">
     <span>Saved results for execution #{executionId}</span>
     <div className="flex gap-4">
-      <Link className="text-[var(--accent-green)]" to={`/projects/${projectId}/executions/${executionId}/report`}>Back to execution report</Link>
-      <Link className="text-[var(--accent-green)]" to={`${pathname}?projectId=${projectId}`}>View latest results</Link>
+      <Link className="text-[var(--accent)]" to={`/projects/${projectId}/executions/${executionId}/report`}>Back to execution report</Link>
+      <Link className="text-[var(--accent)]" to={`${pathname}?projectId=${projectId}`}>View latest results</Link>
     </div>
   </div>;
 }

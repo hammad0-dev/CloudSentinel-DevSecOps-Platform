@@ -80,7 +80,7 @@ export function AlertList({ alerts, selectedId, onOpen }) {
   return <ul className="space-y-2" aria-label="Alerts">{alerts.map((a) => {
     const critical = a.severity === "CRITICAL";
     return <li key={a.id}><button onClick={() => onOpen(a)} aria-pressed={selectedId === a.id}
-      className={`card w-full text-left p-3 ${critical ? "row-critical" : ""} ${selectedId === a.id ? "ring-1 ring-[var(--accent-blue)]" : ""}`} data-severity={a.severity}>
+      className={`card w-full text-left p-3 ${critical ? "row-critical" : ""} ${selectedId === a.id ? "ring-1 ring-[var(--accent)]" : ""}`} data-severity={a.severity}>
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={a.severity} /><span className="font-semibold">{RULE_TITLES[a.rule] || a.rule}</span>
         <StatusPill tone={STATUS_TONE[a.status]}>{a.status === "ACKNOWLEDGED" ? "Acknowledged" : a.status === "RESOLVED" ? "Resolved" : "Open"}</StatusPill>
@@ -114,13 +114,13 @@ export function AlertDetail({ alert, context, contextError, note, setNote, busy,
         <button className="primary-btn" disabled={busy} onClick={() => onTransition("RESOLVED")}>Resolve</button>
       </div>
     </div> : null}
-    {contextError ? <p role="alert" className="text-sm text-red-300 mb-2">{contextError}</p> : null}
+    {contextError ? <p role="alert" className="text-sm text-[var(--bad-text)] mb-2">{contextError}</p> : null}
     <h3 className="text-sm font-semibold mb-1">Linked pipeline run</h3>
     {!context ? <p className="text-sm text-[var(--text-secondary)] mb-3">{contextError ? "—" : "Loading…"}</p> : context.execution
-      ? <p className="text-sm mb-3">#{context.execution.id} · {context.execution.status} · {when(context.execution.started_at)}{context.execution.failure_reason ? <span className="block text-xs text-red-300">{context.execution.failure_reason}</span> : null}</p>
+      ? <p className="text-sm mb-3">#{context.execution.id} · {context.execution.status} · {when(context.execution.started_at)}{context.execution.failure_reason ? <span className="block text-xs text-[var(--bad-text)]">{context.execution.failure_reason}</span> : null}</p>
       : <p className="text-sm text-[var(--text-secondary)] mb-3">None linked.</p>}
     <h3 className="text-sm font-semibold mb-1">Related logs (±5 minutes)</h3>
-    {context?.logs?.error ? <p className="text-sm text-amber-300">{context.logs.error}</p> : null}
+    {context?.logs?.error ? <p className="text-sm text-[var(--warn)]">{context.logs.error}</p> : null}
     {context ? <LogLines lines={context.logs?.lines} empty="No log lines around this alert." label="Related logs" /> : null}
   </Card>;
 }
@@ -271,7 +271,7 @@ export default function MonitoringAlerts() {
       <KpiGrid>
         <Kpi label="Open" value={loading ? null : count((a) => a.status === "OPEN")} tone="bad" />
         <Kpi label="Acknowledged" value={loading ? null : count((a) => a.status === "ACKNOWLEDGED")} tone="warn" />
-        <Kpi label="Critical" value={loading ? null : count((a) => a.severity === "CRITICAL")} tone={critical ? "bad" : undefined} />
+        <Kpi label="Critical" value={loading ? null : count((a) => a.severity === "CRITICAL")} tone={critical ? "critical" : undefined} />
         <Kpi label="High" value={loading ? null : count((a) => a.severity === "HIGH")} />
         <Kpi label="Log lines shown" icon={Activity} value={logError ? null : logs.length} hint="Since the page opened (last 15 min at start, max 500)" />
         <Kpi label="Cluster" value={project ? (cluster ? cluster.clusterType : clusterError ? null : "…") : "All projects"} />
@@ -286,13 +286,13 @@ export default function MonitoringAlerts() {
         <div>{loading ? <Loading label="Loading alerts…" /> : <AlertList alerts={alerts} selectedId={selected?.id} onOpen={openAlert} />}</div>
         <AlertDetail alert={selected} context={context} contextError={contextError} note={note} setNote={setNote} busy={busy} onTransition={transition} />
       </div>
-      {loki && loki.status !== "reachable" ? <div role="alert" className="card p-3 text-sm flex items-center gap-2 border-amber-500/40"><StatusPill tone="warn">Loki: {loki.status === "not_configured" ? "not configured" : loki.status === "unreachable" ? "unreachable" : "unknown"}</StatusPill>{loki.text}</div> : null}
+      {loki && loki.status !== "reachable" ? <div role="alert" className="card p-3 text-sm flex items-center gap-2 border-[color-mix(in_srgb,var(--warn)_40%,transparent)]"><StatusPill tone="warn">Loki: {loki.status === "not_configured" ? "not configured" : loki.status === "unreachable" ? "unreachable" : "unknown"}</StatusPill>{loki.text}</div> : null}
       <Card title="Live log stream" subtitle={`${project ? `Project #${project}: backend logs with its projectId and pod logs from its namespace` : "All projects you own"} · ${!tailing ? "paused" : logMode === "live" ? "live (streaming)" : logMode === "polling" ? `polling every ${TAIL_MS / 1000}s` : "connecting…"}${logUpdated ? ` · last update ${ago(logUpdated)}` : ""}`}
         actions={<>
           <select className="input w-auto" value={logSource} onChange={(e) => { setLogSource(e.target.value); setLogs([]); }} aria-label="Log source"><option value="">All sources</option>{logSources(project).map((s) => <option key={s} value={s}>{s}</option>)}</select>
           <button className="secondary-btn inline-flex items-center gap-1.5" onClick={() => setTailing((v) => !v)}>{tailing ? <><Pause size={13} aria-hidden />Pause</> : <><Play size={13} aria-hidden />Resume</>}</button>
         </>}>
-        {logError ? <p role="alert" className="text-sm text-amber-300 mb-2">{logError}</p> : null}
+        {logError ? <p role="alert" className="text-sm text-[var(--warn)] mb-2">{logError}</p> : null}
         <LogLines lines={logs} empty={logError ? "No lines received." : "No log lines in the last 15 minutes."} label="Live log stream" />
       </Card>
       <MetricsPanel data={cluster} error={clusterError} />

@@ -160,9 +160,11 @@ export function SelectionGate({ selection, children, needProject = true }) {
 }
 
 export function Table({ columns, rows, empty = "Nothing to show.", rowKey = (r, i) => r.id ?? i, label }) {
+  // An API answer without its list (e.g. members: undefined) shows the empty state instead of crashing the page.
+  const list = Array.isArray(rows) ? rows : [];
   return <div className="table-wrap"><table className="data-table" aria-label={label}>
     <thead><tr>{columns.map((c) => <th key={c.key} className={c.className}>{c.label}</th>)}</tr></thead>
-    <tbody>{rows.length ? rows.map((r, i) => <tr key={rowKey(r, i)}>{columns.map((c) => <td key={c.key} className={c.className}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>)}</tr>)
+    <tbody>{list.length ? list.map((r, i) => <tr key={rowKey(r, i)}>{columns.map((c) => <td key={c.key} className={c.className}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>)}</tr>)
       : <tr><td colSpan={columns.length} className="empty-cell">{empty}</td></tr>}</tbody>
   </table></div>;
 }

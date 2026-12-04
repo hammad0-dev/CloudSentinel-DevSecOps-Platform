@@ -34,8 +34,8 @@ export function DashboardView({ summary, rows, runs, scoped }) {
     <KpiGrid>
       <Kpi label="Security score" icon={ShieldCheck} value={score === null ? null : `${score}/100`} tone={scoreTone(score)} hint={summary?.score ? <ScoreInfo score={summary.score} /> : null} />
       <Kpi label="Open findings" icon={AlertOctagon} value={open} to={`/findings?status=OPEN${q}`} />
-      <Kpi label="Critical" value={summary ? sev.CRITICAL : null} tone={sev.CRITICAL ? "bad" : undefined} to={`/findings?status=OPEN&severity=CRITICAL${q}`} />
-      <Kpi label="High" value={summary ? sev.HIGH : null} tone={sev.HIGH ? "warn" : undefined} to={`/findings?status=OPEN&severity=HIGH${q}`} />
+      <Kpi label="Critical" value={summary ? sev.CRITICAL : null} tone={sev.CRITICAL ? "critical" : undefined} to={`/findings?status=OPEN&severity=CRITICAL${q}`} />
+      <Kpi label="High" value={summary ? sev.HIGH : null} tone={sev.HIGH ? "high" : undefined} to={`/findings?status=OPEN&severity=HIGH${q}`} />
       <Kpi label="Runs needing attention" icon={GitBranch} value={rows.length ? failing : null} tone={failing ? "warn" : undefined} hint="Latest run failed or needs a fix" to="/cicd" />
       <Kpi label="Deployed on EKS" icon={Activity} value={rows.length ? deployed : null} to="/cloud" />
     </KpiGrid>
