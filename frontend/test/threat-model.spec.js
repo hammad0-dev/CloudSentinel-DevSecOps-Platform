@@ -192,6 +192,15 @@ test('CI/CD: the Threat model stage is shown first with its threat count', async
   await expect(page.getByText(/Threat model → SAST/)).toBeVisible();
 });
 
+test('CI/CD: the informational Threat model stage shows an info icon, not an empty circle', async ({ page }) => {
+  await setup(page);
+  await page.goto('/cicd');
+  const first = page.getByRole('list', { name: 'Pipeline stages' }).locator('li.stage').first();
+  await expect(first).toHaveAttribute('data-stage', 'Threat model');
+  await expect(first.locator('svg.lucide-info')).toHaveCount(1);
+  await expect(first.locator('svg.lucide-circle')).toHaveCount(0);
+});
+
 test('mobile: the page fits 390px; the diagram scrolls inside its card', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await setup(page);

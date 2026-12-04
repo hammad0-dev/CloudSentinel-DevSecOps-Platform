@@ -85,7 +85,8 @@ export function SeverityStrip({ counts = {}, empty = "No open findings" }) {
   </div>;
 }
 
-const STAGE_ICON = { ok: CheckCircle2, bad: XCircle, warn: AlertTriangle, run: Loader2, muted: Circle, info: Circle };
+// "info" is the informational Threat model stage: it never passes or blocks the run, so it shows an info icon, not an empty circle.
+const STAGE_ICON = { ok: CheckCircle2, bad: XCircle, warn: AlertTriangle, run: Loader2, muted: Circle, info: Info };
 // stages: [{ name, tone, status, duration, findings, detail, to }]
 export function StageTimeline({ stages, label = "Pipeline stages" }) {
   return <ol className="timeline" aria-label={label}>

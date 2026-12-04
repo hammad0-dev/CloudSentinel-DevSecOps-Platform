@@ -17,7 +17,8 @@ const ev = (list, note) => (Array.isArray(list) ? list : list ? [list] : []).fil
 const has = (el, fact) => Array.isArray(el.facts?.[fact]) ? el.facts[fact].length > 0 : !!el.facts?.[fact];
 const routesOf = (ctx, el) => ctx.routes.filter(r => r.component === el.id);
 const routeEv = (rs, note) => rs.slice(0, 5).map(r => ({ file: r.file, line: r.line, note: note || `${r.method} ${r.path}` }));
-const isApp = el => ['frontend', 'backend'].includes(el.kind) && !el.facts?.static;
+// An application with its own code and packages. Not the S3 static site, and not a static frontend served by nginx (no manifest, no packages).
+const isApp = el => ['frontend', 'backend'].includes(el.kind) && !el.facts?.static && el.stack !== 'static';
 const firstEv = el => el.evidence.slice(0, 1);
 
 const RULES = [
@@ -188,11 +189,11 @@ const RULES = [
     when: el => (has(el, 'corsWildcard') ? ev(el.facts.corsWildcard, 'CORS allows any origin') : null) },
   { id: 'TM-I-05', stride: ['I', 'T'], appliesTo: ['backend', 'frontend'], impact: 'other',
     title: 'Missing browser security headers',
-    description: 'The public component sets no security headers middleware (helmet / Talisman / SecurityMiddleware).',
+    description: 'The public component sets no security headers (helmet / Talisman / SecurityMiddleware, or add_header in the nginx configuration of a static frontend).',
     impactText: 'Clickjacking, MIME sniffing and injected scripts are not limited by the browser.',
-    mitigation: ['Add helmet (Node) or Flask-Talisman / Django SecurityMiddleware.', 'Set Content-Security-Policy, X-Frame-Options / frame-ancestors and X-Content-Type-Options: nosniff.'],
+    mitigation: ['Add helmet (Node) or Flask-Talisman / Django SecurityMiddleware; on nginx use add_header ... always.', 'Set Content-Security-Policy, X-Frame-Options / frame-ancestors and X-Content-Type-Options: nosniff.'],
     references: ['CWE-693', 'CWE-1021', 'A05:2021'], controls: ['ML_DAST'], match: { cwes: ['CWE-693', 'CWE-1021', 'CWE-16'], identity: /header|nosniff|frame|csp|content-security/i },
-    when: (el, ctx) => (el.public && !has(el, 'securityHeaders') && routesOf(ctx, el).length ? firstEv(el) : null) },
+    when: (el, ctx) => (el.public && !has(el, 'securityHeaders') && (routesOf(ctx, el).length || el.facts?.webServer) ? firstEv(el) : null) },
   { id: 'TM-I-06', stride: ['I', 'T'], appliesTo: ['database'], impact: 'user_data',
     title: 'Database reachable from outside the data tier',
     description: 'The database port is published to all interfaces or the database is marked publicly accessible.',
@@ -240,9 +241,9 @@ const RULES = [
     title: 'Request flooding without rate limiting',
     description: 'The public component has no rate limiting, so one client can send unlimited requests.',
     impactText: 'The service becomes slow or unavailable for everyone; costs grow with autoscaling.',
-    mitigation: ['Add rate limiting per client IP / user on the application or at the load balancer / Ingress.', 'Set request body size limits and timeouts.'],
+    mitigation: ['Add rate limiting per client IP / user on the application (nginx: limit_req) or at the load balancer / Ingress.', 'Set request body size limits and timeouts.'],
     references: ['CWE-770', 'A04:2021'], controls: ['MONITORING'], match: {},
-    when: (el, ctx) => (el.public && !has(el, 'rateLimit') && routesOf(ctx, el).length ? firstEv(el) : null) },
+    when: (el, ctx) => (el.public && !has(el, 'rateLimit') && (routesOf(ctx, el).length || el.facts?.webServer) ? firstEv(el) : null) },
   { id: 'TM-D-02', stride: ['D'], appliesTo: ['container'], impact: 'availability',
     title: 'Container without CPU and memory limits',
     description: 'The repository\'s Kubernetes manifest sets no resource limits for the container.',
@@ -328,6 +329,28 @@ const RULES = [
     mitigation: ['Give each workload its own ServiceAccount and mount only the secrets it needs.', 'Disable automountServiceAccountToken where the API is not needed.', 'Prefer External Secrets / IRSA scoped to the one secret.'],
     references: ['CWE-522', 'A01:2021'], controls: ['SECRETS_MODULE'], match: {},
     when: el => (el.facts?.k8sSecretObjects?.length || el.evidence.some(e => /yaml|yml/.test(e.file)) ? ev(el.evidence.slice(0, 3)) : null) },
+  // ---------------------------------------------------------------- Frontend (static files behind nginx): browser code and web-server configuration
+  { id: 'TM-T-11', stride: ['T', 'I'], appliesTo: ['frontend'], impact: 'user_data',
+    title: 'DOM-based cross-site scripting in the browser code',
+    description: 'The frontend\'s JavaScript writes HTML into the page (innerHTML, outerHTML, insertAdjacentHTML, document.write, jQuery .html()) from a value that is not a constant.',
+    impactText: 'A crafted value (a task title, a query parameter, an API answer) runs script in other users\' browsers: session theft, actions as the victim.',
+    mitigation: ['Write text with textContent / createTextNode and build elements with createElement; never concatenate HTML.', 'If HTML is required, sanitize it (DOMPurify) and set a Content-Security-Policy that blocks inline script.', 'Re-run SAST after the change (the CWE-79 guard downgrades units that use only safe DOM APIs).'],
+    references: ['CWE-79', 'A03:2021'], controls: ['ML_SAST', 'ML_DAST'], match: { cwes: ['CWE-79'], identity: /xss|cross-site/i },
+    when: el => (has(el, 'domXss') ? ev(el.facts.domXss, 'HTML written from a variable') : null) },
+  { id: 'TM-T-12', stride: ['T', 'I'], appliesTo: ['frontend'], impact: 'user_data',
+    title: 'Reverse proxy target taken from the request',
+    description: 'The nginx proxy_pass target contains a request variable ($host, $http_*, $arg_*, $request_uri), so a client can choose where the frontend sends the request.',
+    impactText: 'The frontend becomes an open proxy: attackers reach cluster-internal services (the backend, the metadata endpoint) through it.',
+    mitigation: ['Use a fixed upstream (proxy_pass ${BACKEND_URL}) and never build it from request variables.', 'Add an allow-list of paths and methods for the proxied location.'],
+    references: ['CWE-918', 'A10:2021'], controls: ['ML_DAST'], match: { cwes: ['CWE-918'], identity: /ssrf|proxy/i },
+    when: el => (has(el, 'proxyFromRequest') ? ev(el.facts.proxyFromRequest, 'proxy_pass uses a request variable') : null) },
+  { id: 'TM-I-13', stride: ['I'], appliesTo: ['frontend'], impact: 'other',
+    title: 'Directory listing enabled on the static web server',
+    description: 'The nginx configuration sets autoindex on, so a request for a folder lists its files.',
+    impactText: 'Source maps, backups and configuration files in a served folder are disclosed to anyone.',
+    mitigation: ['Remove autoindex on (the default is off) and serve only the built files.'],
+    references: ['CWE-548', 'A05:2021'], controls: ['ML_DAST'], match: { cwes: ['CWE-548'], identity: /directory|index of|autoindex/i },
+    when: el => (has(el, 'autoindex') ? ev(el.facts.autoindex, 'autoindex on') : null) },
 ];
 
 module.exports = { RULES };
