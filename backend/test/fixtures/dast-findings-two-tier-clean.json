@@ -1,0 +1,34 @@
+{
+ "app": "cloudsentinel-test-node-two-tier",
+ "scanner": "ml-dast-lr 4.0.0 (this branch), maxRequests=1000, local copy of the app",
+ "coverage": {
+  "pages": 1,
+  "points_found": 0,
+  "points_probed": 0,
+  "points_unprobed": 0,
+  "requests": 8,
+  "stopped": null
+ },
+ "findings": [
+  {
+   "alert": "X-Content-Type-Options Header Missing",
+   "attack_type": "passive_missing_nosniff",
+   "severity": "INFORMATIONAL",
+   "endpoint": "http://staging.invalid",
+   "method": "GET",
+   "param": "",
+   "cwe_id": 693,
+   "confidence": 1.0
+  },
+  {
+   "alert": "DAST coverage incomplete",
+   "attack_type": "coverage_incomplete",
+   "severity": "INFORMATIONAL",
+   "endpoint": "http://staging.invalid",
+   "method": "GET",
+   "param": "",
+   "cwe_id": null,
+   "confidence": 1.0
+  }
+ ]
+}

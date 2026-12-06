@@ -82,8 +82,8 @@ def send(client, point, value, headers=False, extra_headers=None):
     if extra_headers:
         kw["headers"] = extra_headers
     try:
-        if getattr(client, "auth", None) is not None:
-            kw["route"] = point.template or point.path  # v5: the destructive-action list checks the route, not the payload
+        # the destructive-action list checks the route, not the payload (an injected path segment such as ../etc/passwd is a value)
+        kw["route"] = point.template or point.path
         resp, elapsed = client.request(point.method, path, **kw)
     except GuardError:
         raise  # refusals and the request budget are never swallowed
@@ -121,6 +121,44 @@ def probe_point(client, point, payloads, v2=False):
             rec["elapsed2"] = send(client, point, value)["elapsed"]
         records["responses"].append(rec)
     return records
+
+
+# v6: when the request budget cannot pay for the full payload list on every point, the points that remain are probed with a
+# reduced list: per (class, family) the first payload plus the partner of a paired (boolean) payload, no time-based
+# payloads (two slow requests each). Every point is then tested by every class instead of the last ones not at all.
+LITE_PER_FAMILY = {"error": 2, "traversal": 2, "redirect": 2, "cmd": 2}
+
+
+def lite_payloads(payloads):
+    keep, count = [], {}
+    by_pair = {}
+    for p in payloads:
+        if p.get("pair"):
+            by_pair.setdefault(p["pair"], []).append(p)
+    taken_pairs = set()
+    for p in payloads:
+        key = (p["class"], p.get("family"))
+        if p.get("family") in ("time", "cmd_time"):
+            continue
+        if p.get("pair"):
+            if p["pair"] in taken_pairs or any(q.get("pair") and (q["class"], q.get("family")) == key and q["pair"] in taken_pairs for q in keep):
+                continue
+            if count.get(key, 0) >= 1:
+                continue
+            keep.extend(by_pair[p["pair"]])
+            taken_pairs.add(p["pair"])
+            count[key] = count.get(key, 0) + 1
+            continue
+        if count.get(key, 0) >= LITE_PER_FAMILY.get(p.get("family"), 1):
+            continue
+        keep.append(p)
+        count[key] = count.get(key, 0) + 1
+    return keep
+
+
+def probe_cost(payloads, v2=True):
+    """Requests probe_point sends for one point: base1, base2, probe, (cors), one per payload, one more for a repeated payload."""
+    return 3 + (1 if v2 else 0) + len(payloads) + sum(1 for p in payloads if v2 and p.get("repeat"))
 
 
 def point_rows(records, payloads):

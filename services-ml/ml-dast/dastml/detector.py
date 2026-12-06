@@ -8,21 +8,30 @@ scan stops and returns what it has; ``last_scan`` records coverage so callers ca
 Optional ``seed_paths`` (extra start pages) and ``openapi_url`` (an OpenAPI document) widen the crawl
 for apps whose endpoints are not linked from HTML; they pass the same guards as everything else.
 
+v6 (every scan, no retraining): the request budget is planned instead of spent point by point. After the crawl the scan holds
+back what the stored-XSS, CSRF and passive passes need, spreads the rest over the discovered points breadth first (one parameter
+of every endpoint before a second parameter of any), and when the full payload list does not fit it probes the remaining points
+with a reduced list (dastml.probe.lite_payloads) rather than not at all. Caps: ``max_requests_per_endpoint`` and ``max_seconds``.
+Destructive links and forms are never followed or submitted, and DELETE / PUT / PATCH are never sent (dastml.safety). A scan that
+could not test everything says so: ``last_scan`` lists the unprobed points and an INFORMATIONAL "coverage incomplete" finding is
+added, so a partial scan never looks clean.
+
 v3 detectors (data_version "v3") add two rule-based checks: stored XSS (dastml.stored: a marker is
 written to POST/PUT form and JSON fields and the crawled pages are re-fetched; disable with
 ML_DAST_STORED_XSS=0) and the CSRF heuristic (LOW, confidence 0.5). Writes go through the same
 guarded client, so they only ever reach allowlisted targets.
 """
 import os
+import time
 from urllib.parse import urljoin
 
 import numpy as np
 
-from . import CLASSES
-from .crawl import crawl
-from .guards import BudgetExceeded, GuardedClient, GuardError, TargetPolicy
-from .probe import CORS_ORIGIN, PAYLOADS_PATH, load_payloads, new_marker, point_rows, probe_point, snapshot
-from .rules import active_findings, csrf_findings, passive_findings, stored_xss_findings
+from . import CLASSES, safety
+from .crawl import WELL_KNOWN_REQUESTS, crawl, well_known_seeds
+from .guards import BudgetExceeded, EndpointBudgetExceeded, GuardedClient, GuardError, ProbeShareExhausted, TargetPolicy
+from .probe import CORS_ORIGIN, PAYLOADS_PATH, lite_payloads, load_payloads, new_marker, point_rows, probe_cost, probe_point, snapshot
+from .rules import active_findings, coverage_finding, csrf_findings, passive_findings, stored_xss_findings
 from .stored import stored_pass
 
 PAYLOADS_DIR = PAYLOADS_PATH.parent
@@ -59,17 +68,25 @@ class DastDetector:
         self.last_scan = {}
 
     def scan(self, base_url, max_pages=50, max_requests=500, policy=None, seeds=(), threshold=None,
-             seed_paths=(), openapi_url=None, auth=None):
+             seed_paths=(), openapi_url=None, auth=None, max_depth=3, max_seconds=None, max_requests_per_endpoint=None):
         """seed_paths: extra pages to crawl; openapi_url: same-origin OpenAPI/Swagger JSON whose
         GET/POST operations become injection points (dastml.openapi). Both go through the guards.
 
         auth (v5, optional): a dastml.auth.AuthConfig. The scan logs in first (dastml.auth.AuthError if
         it cannot), keeps the session for every pass, logs in again when it expires and refuses
-        destructive actions. Without it the scan is exactly the pre-v5 scan; features, model and
-        threshold are the same either way."""
+        destructive actions. Without it the scan is the unauthenticated scan; features, model and
+        threshold are the same either way.
+
+        v6: max_depth (crawl depth, default 3), max_seconds (wall clock, default 300) and
+        max_requests_per_endpoint (default 400, per phase) bound the scan; see the module docstring for the budget plan."""
         t = float(self.threshold if threshold is None else threshold)
         policy = policy or TargetPolicy.from_env()
         policy.max_pages, policy.max_requests = max_pages, max_requests
+        if max_seconds:
+            policy.max_seconds = float(max_seconds)
+        if max_requests_per_endpoint:
+            policy.max_requests_per_endpoint = int(max_requests_per_endpoint)
+        max_depth = max(0, min(int(max_depth if max_depth is not None else 3), 8))
         session = None
         if auth is not None:
             from .auth import AuthSession
@@ -91,50 +108,104 @@ class DastDetector:
         if openapi_url:
             from .openapi import load_points
             seeds += load_points(client, openapi_url)
-        forms, pages = ([], []) if v3 else (None, None)
         start_paths = list(seed_paths) + ([session.landing] if session is not None and session.landing else [])
-        points, visited = crawl(client, "/", seeds=seeds, start_paths=start_paths, forms_out=forms, pages_out=pages)
+        well_known = {"urls": 0, "points": 0}
+        if os.environ.get("ML_DAST_WELL_KNOWN", "1") != "0" and max_requests >= 20 * WELL_KNOWN_REQUESTS:
+            wk_urls, wk_points = well_known_seeds(client)  # sitemap.xml, robots.txt, conventional OpenAPI paths
+            start_paths += wk_urls
+            seeds += wk_points
+            well_known = {"urls": len(wk_urls), "points": len(wk_points)}
+        forms, pages = ([], []) if v3 else (None, None)
+        points, visited = crawl(client, "/", seeds=seeds, start_paths=start_paths, forms_out=forms, pages_out=pages, max_depth=max_depth)
+        points = self._safe_points(client, points)
+        ordered = self._breadth_first(points)
         headers = []  # header snapshots of the baselines (v2+), for the CSRF heuristic
         findings, probed, stopped = [], 0, None
-        for point in points:
+        unprobed, capped, lite_points, plan = [], [], 0, []
+
+        # Budget plan: hold back what the later passes need, then spread the rest over the points.
+        reserve = self._reserve(points, pages or [], visited, v2, v3, max_requests - client.requests_sent, max_requests)
+        client.hold(reserve)
+        lite = lite_payloads(payloads)
+        full_cost, lite_cost = probe_cost(payloads, v2), probe_cost(lite, v2)
+        # Requests a probe really costs per payload request, by method: a POST that answers with a redirect (post/redirect/get)
+        # costs two. Unknown until measured, so a POST starts at 2.
+        factor = {"POST": 2.0}
+        for idx, point in enumerate(ordered):
+            available = max_requests - client.requests_sent - reserve
+            remaining = len(ordered) - idx
+            f = factor.get(point.method, 1.0)
+            # what this endpoint may still receive: a point that does not fit its cap is probed with the reduced list
+            endpoint_left = policy.max_requests_per_endpoint - client.endpoint_counts.get(client.endpoint_key(point.path), 0)
+            if available >= full_cost * f and available / remaining >= full_cost * f and endpoint_left >= full_cost * f:
+                use, tier = payloads, "full"
+            elif available >= lite_cost * f and endpoint_left >= lite_cost * f:
+                use, tier = lite, "lite"
+            elif available >= lite_cost * f:
+                capped.append(point.path)
+                unprobed.append(self._label(point, "per-endpoint cap"))
+                continue
+            else:
+                unprobed += [self._label(p, "request budget") for p in ordered[idx:]]
+                break
+            before = client.requests_sent
             try:
-                rec = probe_point(client, point, payloads, v2=v2) if v2 else probe_point(client, point, payloads)
+                rec = probe_point(client, point, use, v2=v2) if v2 else probe_point(client, point, use)
+            except EndpointBudgetExceeded:
+                capped.append(point.path)
+                unprobed.append(self._label(point, "per-endpoint cap"))
+                continue
+            except ProbeShareExhausted:
+                unprobed += [self._label(p, "request budget") for p in ordered[idx:]]
+                break
             except BudgetExceeded as exc:
                 stopped = str(exc)
+                unprobed += [self._label(p, "scan stopped") for p in ordered[idx:]]
                 break
+            except GuardError:
+                unprobed.append(self._label(point, "refused by a guard"))
+                continue
             except Exception as exc:  # one broken endpoint must not abort the scan
                 stopped = None
                 self.last_scan.setdefault("errors", []).append(f"{point.method} {point.path}: {type(exc).__name__}")
                 continue
             probed += 1
+            factor[point.method] = max(1.0, (client.requests_sent - before) / probe_cost(use, v2))
+            plan.append(f"{point.method} {point.template or point.path} [{point.param}] {tier} {client.requests_sent}")
+            lite_points += tier == "lite"
             headers += [r for r in rec["responses"] if r.get("headers") is not None]
             endpoint = urljoin(base_url, point.path)[:500]
-            rule_findings = active_findings(rec, payloads, base_url, endpoint) if v2 else []
-            findings += rule_findings
-            rows = [r for r in point_rows(rec, payloads) if r[0]["class"] in self.classes]
-            if not rows:
-                continue
-            X = np.array([[f[k] for k in self.feature_names] for _, _, f in rows], dtype=np.float32)
-            proba = self.model.predict_proba(X)
-            base = next(r for r in rec["responses"] if r["kind"] == "base1")
-            for cls in self.classes:
-                ci = CLASSES.index(cls)
-                idx = [i for i, (p, _, _) in enumerate(rows) if p["class"] == cls]
-                if not idx:
-                    continue
-                best = max(idx, key=lambda i: proba[i, ci])
-                if proba[best, ci] < t:
-                    continue
-                # Precedence (v2, documented): quote parity and timing also fire for shell quoting, so when
-                # the command-injection rule confirms CWE-78 on this parameter the SQLi score yields to it.
-                if cls == "CWE-89" and any(r["cwe_id"] == 78 for r in rule_findings):
-                    continue
-                p, resp, f = rows[best]
-                alert, attack, severity, cwe, solution = ALERTS[cls]
-                findings.append({"alert": alert, "attack_type": attack, "severity": severity, "endpoint": endpoint,
-                                 "method": point.method, "param": point.param[:200], "request_payload": resp["value"][:1000],
-                                 "response_details": evidence(f, resp, base)[:1000], "cwe_id": cwe, "solution": solution,
-                                 "confidence": round(float(proba[best, ci]), 4), **({"engine": "ml"} if v2 else {})})
+            rule_findings = active_findings(rec, use, base_url, endpoint) if v2 else []
+            rows = [r for r in point_rows(rec, use) if r[0]["class"] in self.classes]
+            ml_found = []
+            if rows:
+                X = np.array([[f[k] for k in self.feature_names] for _, _, f in rows], dtype=np.float32)
+                proba = self.model.predict_proba(X)
+                base = next(r for r in rec["responses"] if r["kind"] == "base1")
+                for cls in self.classes:
+                    ci = CLASSES.index(cls)
+                    idx_rows = [i for i, (p, _, _) in enumerate(rows) if p["class"] == cls]
+                    if not idx_rows:
+                        continue
+                    best = max(idx_rows, key=lambda i: proba[i, ci])
+                    if proba[best, ci] < t:
+                        continue
+                    # Precedence (v2, documented): quote parity and timing also fire for shell quoting, so when
+                    # the command-injection rule confirms CWE-78 on this parameter the SQLi score yields to it.
+                    if cls == "CWE-89" and any(r["cwe_id"] == 78 for r in rule_findings):
+                        continue
+                    p, resp, f = rows[best]
+                    alert, attack, severity, cwe, solution = ALERTS[cls]
+                    ml_found.append({"alert": alert, "attack_type": attack, "severity": severity, "endpoint": endpoint,
+                                     "method": point.method, "param": point.param[:200], "request_payload": resp["value"][:1000],
+                                     "response_details": evidence(f, resp, base)[:1000], "cwe_id": cwe, "solution": solution,
+                                     "confidence": round(float(proba[best, ci]), 4), **({"engine": "ml"} if v2 else {})})
+            # The error-based SQL rule reports a point the model scored under its threshold; never twice for one parameter,
+            # and never when the command-injection rule explains the same error text.
+            if any(f["cwe_id"] == 89 for f in ml_found) or any(f["cwe_id"] == 78 for f in rule_findings):
+                rule_findings = [f for f in rule_findings if f["cwe_id"] != 89]
+            findings += rule_findings + ml_found
+        client.release()
         stored_records = []
         if v3 and stopped is None and os.environ.get("ML_DAST_STORED_XSS", "1") != "0":
             # before the passive pass, which clears the session's cookies
@@ -147,11 +218,65 @@ class DastDetector:
             findings += passive
             if v3:
                 findings += csrf_findings(forms, headers + snaps, base_url)
+        refused = list(dict.fromkeys(client.refused_unsafe))
+        incomplete = []
+        if not points:
+            incomplete.append("no injection point was discovered, so nothing was tested (the home page links no page with parameters and no form; "
+                              "an API-only or JavaScript-rendered app needs an OpenAPI document or seed paths)")
+        if unprobed:
+            incomplete.append(f"{len(unprobed)} of {len(points)} injection points were not tested ({'; '.join(unprobed[:6])}{'; ...' if len(unprobed) > 6 else ''})")
+        if stopped:
+            incomplete.append(f"the scan stopped early: {stopped}; later passes (stored XSS, CSRF, passive checks) may not have run")
+        if incomplete:
+            findings.append(coverage_finding(base_url, ". ".join(incomplete) + f". Requests used: {client.requests_sent} of {max_requests}."))
         self.last_scan = {"pages": len(visited), "points_found": len(points), "points_probed": probed,
+                          "points_unprobed": len(unprobed), **({"unprobed": unprobed[:20]} if unprobed else {}),
+                          "points_probed_reduced": lite_points, "max_depth": max_depth, "plan": plan[:30],
                           **({"forms": len(forms), "stored_xss_fields_written": len(stored_records)} if v3 else {}),
-                          "requests": client.requests_sent, "stopped": stopped, **({"errors": self.last_scan["errors"]} if "errors" in self.last_scan else {}),
+                          "requests": client.requests_sent, "requests_held_for_passes": reserve, "seconds": round(time.monotonic() - client.started, 1),
+                          "stopped": stopped, **({"endpoints_capped": sorted(set(capped))} if capped else {}),
+                          **({"refused_unsafe": len(refused), "refused_unsafe_sample": [f"{a}: {b}" for a, b in refused[:10]]} if refused else {}),
+                          **({"well_known": well_known} if well_known["urls"] or well_known["points"] else {}),
+                          **({"errors": self.last_scan["errors"]} if "errors" in self.last_scan else {}),
                           **({"auth": {"logins": session.logins, "relogins": session.relogins}} if session is not None else {})}
         return findings
+
+    # ---- v6 helpers -------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _label(point, why):
+        return f"{point.method} {point.template or point.path} [{point.param}] ({why})"
+
+    @staticmethod
+    def _safe_points(client, points):
+        """Drop points whose route or parameter names a destructive action and any that would need a blocked method."""
+        kept = []
+        for p in points:
+            if p.method.upper() in safety.BLOCKED_METHODS:
+                continue
+            if client.policy.safe and safety.unsafe_path(p.template or p.path, [p.param]):
+                client.refused_unsafe.append((f"{p.method} {p.path}", "point skipped: destructive-action name"))
+                continue
+            kept.append(p)
+        return kept
+
+    @staticmethod
+    def _breadth_first(points):
+        """One parameter of every endpoint before a second parameter of any: a page with many fields cannot starve the rest."""
+        rank, out = {}, []
+        for i, p in enumerate(points):
+            key = (p.method, p.template or p.path)
+            out.append((rank.get(key, 0), i, p))
+            rank[key] = rank.get(key, 0) + 1
+        return [p for _, _, p in sorted(out, key=lambda x: (x[0], x[1]))]
+
+    @staticmethod
+    def _reserve(points, pages, visited, v2, v3, left, max_requests):
+        """Requests to hold back for the stored-XSS pass (one submission plus one re-fetch of up to 20 pages per POST field) and
+        the passive pass (up to 10 pages and the CORS request), with a margin; never more than 40% of the whole budget."""
+        stored = sum(1 + min(len(pages), 20) for p in points if p.method == "POST" and p.location in ("form", "json")) if v3 and os.environ.get("ML_DAST_STORED_XSS", "1") != "0" else 0
+        passive = (min(len(visited), 10) + 1) if v2 else 0
+        need = int((stored + passive) * 1.1) + 2 if (stored or passive) else 0
+        return max(0, min(need, int(0.4 * max_requests), max(left - 1, 0)))
 
     @staticmethod
     def _passive(client, visited, base_url, max_pages=10, with_snaps=False):

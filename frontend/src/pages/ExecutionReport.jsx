@@ -65,7 +65,7 @@ export default function ExecutionReport() {
   const { execution, deployment, scans = {}, counts = {}, gates = {}, source = {}, timing = {}, gateRules = {} } = merged;
   const meta = merged.report || {};
   const staging = safeUrl(deployment?.staging_url);
-  const gatesList = [["Static security", gates.staticPassed], ["Image security", gates.imagePassed], ["DAST test environment", gates.deploymentSucceeded], ["DAST", gates.dastCompleted]];
+  const gatesList = [["Static security", gates.staticPassed], ["Image security", gates.imagePassed], ["DAST test environment", gates.deploymentSucceeded], ["DAST", gates.dastCompleted], ["DAST security", gates.dastPassed]];
   const needsFix = getNeedsFix(merged);
   const run = runStatus(execution.status);
   const json = () => downloadReport(JSON.stringify(merged, null, 2), "application/json", `cloudsentinel-execution-${executionId}.json`);

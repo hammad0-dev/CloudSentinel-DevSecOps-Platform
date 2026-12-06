@@ -114,4 +114,7 @@ def test_v2_rules_passive_and_precedence(app_url, monkeypatch):
 def test_v2_respects_the_request_budget(app_url, monkeypatch):
     url, port = app_url
     body, det = run(monkeypatch, url, port, max_requests=40)
-    assert det.last_scan["requests"] <= 40 and det.last_scan["stopped"]
+    cov = det.last_scan
+    # v6: the budget is planned, not run into: nothing is sent past it, and what could not be tested is reported (never a clean-looking scan)
+    assert cov["requests"] <= 40 and (cov["stopped"] or cov["points_unprobed"] > 0)
+    assert [f for f in body["findings"] if f["attack_type"] == "coverage_incomplete"]

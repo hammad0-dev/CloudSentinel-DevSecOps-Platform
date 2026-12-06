@@ -12,6 +12,9 @@
 * Proxies from the environment are ignored, so traffic cannot be routed elsewhere.
 * ``skip`` paths (endpoints that must never be attacked) are refused, and so are (path, parameter)
   pairs on ``skip_params``.
+* v6, every scan: DELETE, PUT and PATCH are never sent; a URL, query parameter, form field, button or default value that names a
+  destructive or session action (delete, remove, clear, logout, signout, reset, drop, ...) is never requested or submitted
+  (dastml.safety); at most ``max_requests_per_endpoint`` requests go to one endpoint and a scan stops after ``max_seconds``.
 * A request whose query or body parameters carry a URL (``scheme://`` raw or %-encoded) is refused,
   so a crawled link can never make the target fetch another host (SSRF / remote include).
 
@@ -27,6 +30,8 @@ from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import requests
 
+from . import safety
+
 DEFAULT_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_PORTS = "5101-5108"
 
@@ -37,6 +42,14 @@ class GuardError(Exception):
 
 class BudgetExceeded(GuardError):
     pass
+
+
+class ProbeShareExhausted(BudgetExceeded):
+    """The probing share of the request budget is used up; the share held back for the stored-XSS, CSRF and passive passes is not."""
+
+
+class EndpointBudgetExceeded(GuardError):
+    """One endpoint received its maximum number of requests. The scan goes on with other endpoints."""
 
 
 # Widest single range accepted: the Kubernetes default NodePort range 30000-32767 (2768 ports), because
@@ -79,6 +92,10 @@ class TargetPolicy:
     # (path pattern, parameter) pairs: a request to that path carrying that query parameter is
     # refused (endpoints that share a path with others, e.g. DSVW's "/?object=" pickle RCE).
     skip_params: tuple = ()
+    # v6: per-endpoint request cap, wall-clock cap of one scan, and the destructive-action deny list (dastml.safety)
+    max_requests_per_endpoint: int = 400
+    max_seconds: float = 300.0
+    safe: bool = True
 
     @classmethod
     def from_env(cls, **kw):
@@ -91,6 +108,12 @@ class TargetPolicy:
             kw.setdefault("allowed_ports", parse_ports(ports))
         if rate:
             kw.setdefault("rate_per_sec", float(rate))
+        per_endpoint, seconds = os.environ.get("ML_DAST_MAX_REQUESTS_PER_ENDPOINT"), os.environ.get("ML_DAST_MAX_SECONDS")
+        if per_endpoint:
+            kw.setdefault("max_requests_per_endpoint", max(1, int(per_endpoint)))
+        if seconds:
+            kw.setdefault("max_seconds", max(1.0, float(seconds)))
+        kw.setdefault("safe", safety.enabled())
         return cls(**kw)
 
     def origin_of(self, url):
@@ -148,6 +171,10 @@ class GuardedClient:
         self.base_url = base_url
         self.requests_sent = 0
         self.pages = 0
+        self.started = time.monotonic()
+        self.reserved = 0          # requests held back from probing for the later passes (hold / release)
+        self.endpoint_counts = {}  # normalized path -> requests sent
+        self.refused_unsafe = []   # (what, reason) for every link, form or request the deny list stopped
         self._last = 0.0
         self._lock = threading.Lock()
         self.session = requests.Session()
@@ -167,6 +194,11 @@ class GuardedClient:
             raise GuardError(f"{path} is on the skip list")
         if carries_url(parts.query):
             raise GuardError(f"{path}: a parameter carries a URL (possible SSRF); refused")
+        if self.auth is None and self.policy.safe:
+            checked = urlsplit(urljoin(self.base_url, route)).path if route else path
+            if safety.unsafe_path(checked, [k for k, _ in parse_qsl(parts.query, keep_blank_values=True)]):
+                self.refused_unsafe.append((f"GET {path}", "destructive-action name in the URL"))
+                raise GuardError(f"{path} is on the destructive-action skip list")
         if self.auth is not None:
             from .auth import destructive_path
             # route: the probed point's own path; an injected path SEGMENT (a payload such as ../etc/passwd) is a
@@ -192,10 +224,33 @@ class GuardedClient:
             raise BudgetExceeded(f"max_pages={self.policy.max_pages} reached")
         self.pages += 1
 
-    def _throttle(self):
+    @staticmethod
+    def endpoint_key(path):
+        """Endpoint identity for the per-endpoint cap: numeric path segments are one endpoint (/book/1, /book/2)."""
+        return "/".join("{n}" if seg.isdigit() else seg for seg in (path or "/").split("/"))
+
+    def hold(self, requests):
+        """Keep ``requests`` of the budget for the passes after probing; probing stops at the rest (ProbeShareExhausted)."""
+        self.reserved = max(0, int(requests))
+
+    def release(self):
+        """Probing is over: the held-back share is available again, and the per-endpoint counts start again, so the follow-up passes
+        (stored XSS, passive checks) get their own per-endpoint allowance and are not refused because probing used it up."""
+        self.reserved = 0
+        self.endpoint_counts = {}
+
+    def _throttle(self, path="/"):
         with self._lock:
+            if time.monotonic() - self.started > self.policy.max_seconds:
+                raise BudgetExceeded(f"max_seconds={self.policy.max_seconds:g} reached")
             if self.requests_sent >= self.policy.max_requests:
                 raise BudgetExceeded(f"max_requests={self.policy.max_requests} reached")
+            if self.reserved and self.requests_sent >= self.policy.max_requests - self.reserved:
+                raise ProbeShareExhausted(f"the probing share of max_requests={self.policy.max_requests} is used")
+            key = self.endpoint_key(path)
+            if self.endpoint_counts.get(key, 0) >= self.policy.max_requests_per_endpoint:
+                raise EndpointBudgetExceeded(f"{key}: max_requests_per_endpoint={self.policy.max_requests_per_endpoint} reached")
+            self.endpoint_counts[key] = self.endpoint_counts.get(key, 0) + 1
             wait = self._last + 1.0 / self.policy.rate_per_sec - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
@@ -206,9 +261,19 @@ class GuardedClient:
         """Send one request (plus same-origin redirects). Returns (final response, elapsed seconds).
 
         v5, with an AuthSession: DELETE and destructive parameter names are refused, and a response
-        that shows the session expired triggers one re-login and one resend (never during a login)."""
+        that shows the session expired triggers one re-login and one resend (never during a login).
+
+        v6, every scan: DELETE, PUT and PATCH are refused, and so is a body or query parameter whose NAME is on the
+        destructive-action list (dastml.safety)."""
+        if method.upper() in safety.BLOCKED_METHODS:
+            raise GuardError(f"{method.upper()} is never sent by ml-dast")
         if self.auth is None:
-            return self._request(method, url, **kw)
+            if self.policy.safe:
+                body_names = [k for key in ("params", "data", "json") if isinstance(kw.get(key), dict) for k in kw[key]]
+                if body_names and safety.unsafe_path("/", body_names):
+                    self.refused_unsafe.append((f"{method.upper()} {urlsplit(urljoin(self.base_url, url)).path}", "destructive-action parameter name"))
+                    raise GuardError("a parameter name is on the destructive-action skip list")
+            return self._request(method, url, route=route, **kw)
         from .auth import AuthError, destructive_path
         if method.upper() == "DELETE":
             raise GuardError("DELETE is never sent by an authenticated scan")
@@ -239,7 +304,7 @@ class GuardedClient:
         started = time.monotonic()
         hops = []  # earlier responses of a same-origin redirect chain (their Set-Cookie headers matter)
         for _ in range(self.policy.max_redirects + 1):
-            self._throttle()
+            self._throttle(urlsplit(url).path)
             resp = self.session.request(method, url, allow_redirects=False, **kw)
             resp.cs_hops = list(hops)
             if resp.status_code not in (301, 302, 303, 307, 308) or "location" not in resp.headers:

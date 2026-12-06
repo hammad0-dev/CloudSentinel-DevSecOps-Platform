@@ -11,6 +11,11 @@ Rules run on the same guarded probe records as the classifier; they send nothing
 * CWE-601 open redirect: a scheme-less ``//{M}.invalid/`` (or ``/\\{M}.invalid/``) payload comes back
   as a 3xx ``Location`` whose host is ``{M}.invalid``. Only the header is read; the guards never follow
   an off-origin redirect, and ``.invalid`` never resolves.
+* CWE-89 SQL injection, error based (v6): at least two different syntax-breaking payloads (a lone quote, a doubled quote, a
+  dangling keyword) make the response carry database error text (SQLite, MySQL, PostgreSQL, SQL Server, Oracle signatures) that
+  neither baseline request nor the harmless marker request contains. A parameterised query cannot produce that. The model's
+  CWE-89 score for the same point is reported when it reaches the model threshold; this rule covers error-leaking endpoints whose
+  score stays just under it (the PHP test app: 0.938 against a 0.995 threshold). The model and the threshold are unchanged.
 * Passive (severity LOW / INFORMATIONAL, never gate-blocking): missing Content-Security-Policy, missing
   ``X-Content-Type-Options: nosniff``, no framing protection (no X-Frame-Options and no CSP
   ``frame-ancestors``) on HTML pages; a session cookie without HttpOnly or without SameSite; CORS that
@@ -30,6 +35,8 @@ RULES = {
                "solution": "Never pass request data to a shell; call the program with an argument list (no shell) and validate the value against an allowlist."},
     "CWE-601": {"alert": "External Redirect", "attack_type": "open_redirect", "severity": "MEDIUM", "cwe": 601,
                 "solution": "Redirect only to relative paths or to an allowlist of destinations; never to a URL taken from the request."},
+    "CWE-89": {"alert": "SQL Injection", "attack_type": "sql_injection", "severity": "HIGH", "cwe": 89,
+               "solution": "Use parameterized queries or an ORM query builder for every value from the request; never build SQL by string concatenation or formatting, and do not show database errors to the client."},
     "CWE-22": {"alert": "Path Traversal", "attack_type": "path_traversal", "severity": "HIGH", "cwe": 22,
                "solution": "Resolve the requested name against a fixed base directory, reject anything that leaves it (basename + realpath containment), or map ids to files server-side."},
 }
@@ -96,7 +103,27 @@ def open_redirect(record, payloads, base="http://target.invalid/"):
     return False, "", ""
 
 
-ACTIVE_RULES = {"CWE-78": command_injection, "CWE-22": path_traversal, "CWE-601": open_redirect}
+def sql_error_disclosure(record, payloads):
+    """Error-based SQL injection: >= 2 distinct error-family payloads produce a database error signature absent from both
+    baselines and from the harmless marker request."""
+    from .features import SQL_ERRORS
+    clean = " ".join(r["body"] for r in record["responses"] if r["kind"] in ("base1", "base2", "probe"))
+    clean_families = {k for k, rx in SQL_ERRORS.items() if rx.search(clean)}
+    hits = {}
+    for p, r in _payload_responses(record, payloads, "CWE-89"):
+        if p.get("family") != "error":
+            continue
+        new = {k for k, rx in SQL_ERRORS.items() if rx.search(r["body"])} - clean_families
+        if new:
+            hits[p["id"]] = (sorted(new), r)
+    if len(hits) < 2:
+        return False, "", ""
+    families = sorted({f for fams, _ in hits.values() for f in fams} - {"generic"}) or ["generic"]
+    first = next(iter(hits.values()))[1]
+    return True, f"database error text ({', '.join(families)}) returned for {len(hits)} syntax-breaking payloads and for neither baseline", first["value"]
+
+
+ACTIVE_RULES = {"CWE-78": command_injection, "CWE-22": path_traversal, "CWE-601": open_redirect, "CWE-89": sql_error_disclosure}
 
 
 def active_findings(record, payloads, base_url, endpoint):
@@ -225,3 +252,14 @@ def csrf_findings(forms, responses, base_url):
                                          f"and session cookie {', '.join(unprotected)} has no SameSite=Lax/Strict")[:1000],
                     "cwe_id": CSRF["cwe"], "solution": CSRF["solution"], "confidence": 0.5, "engine": "rule"})
     return out
+
+
+COVERAGE = {"alert": "DAST coverage incomplete", "attack_type": "coverage_incomplete", "severity": "INFORMATIONAL",
+            "solution": "Raise the budget (backend ML_DAST_MAX_REQUESTS, ML_DAST_MAX_SECONDS) or list the endpoints as seeds (ML_DAST_SEED_PATHS, ML_DAST_OPENAPI_URL) so that every endpoint is tested."}
+
+
+def coverage_finding(base_url, details):
+    """INFORMATIONAL: some discovered endpoints were not tested (or a pass did not run). A partial scan must not look like a clean one."""
+    return {"alert": COVERAGE["alert"], "attack_type": COVERAGE["attack_type"], "severity": COVERAGE["severity"], "endpoint": base_url[:500],
+            "method": "GET", "param": "", "request_payload": "", "response_details": f"[coverage] {details}"[:1000], "cwe_id": None,
+            "solution": COVERAGE["solution"], "confidence": 1.0, "engine": "rule"}

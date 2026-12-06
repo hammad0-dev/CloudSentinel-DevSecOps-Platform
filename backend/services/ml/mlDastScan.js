@@ -46,7 +46,7 @@ function seedConfig(target, { seedPaths = process.env.ML_DAST_SEED_PATHS, openap
 }
 
 async function runMlBaselineScan({ pool, projectId, executionId = null, targetUrl, userId = null, client, seeds,
-  maxPages = positiveInt(process.env.ML_DAST_MAX_PAGES, 50), maxRequests = positiveInt(process.env.ML_DAST_MAX_REQUESTS, 500) }) {
+  maxPages = positiveInt(process.env.ML_DAST_MAX_PAGES, 50), maxRequests = positiveInt(process.env.ML_DAST_MAX_REQUESTS, 1000) }) {
   const { target, authorization } = await authorizeTarget(pool, { projectId, executionId, targetUrl, userId });
   const { seedPaths, openapiUrl } = seedConfig(target, seeds); // invalid seeds fail before a scan row exists
   engines.rejectProvenanceBound(await require("../stageProvenance").binding(pool, { projectId, executionId, userId }), "ML DAST");

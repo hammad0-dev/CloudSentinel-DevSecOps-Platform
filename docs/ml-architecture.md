@@ -416,8 +416,13 @@ cd .. && E2E_API=http://127.0.0.1:3100 node scripts/e2e-smoke.js node python-cle
 - **Governance:** CWE-78/22/601 normalize as DAST `VULNERABILITY` (OWASP A03 and A01 from the existing
   registry). Passive checks normalize as `MISCONFIGURATION` with LOW or INFO severity, so they never count
   as verified vulnerabilities.
-- **Gate:** the security gate never blocks on DAST findings, whatever their severity. Only SAST,
-  Dependency and IaC gate the pipeline; `backend/test/ml-engines.test.js` pins this.
+- **Gate:** the DAST gate (`backend/services/dastGate.js`, after the DAST stage) blocks the run on a **confirmed
+  active** finding at HIGH or CRITICAL: SQL injection (CWE-89), reflected and stored XSS (CWE-79), command
+  injection (CWE-78), path traversal (CWE-22), open redirect (CWE-601, reported as MEDIUM, so it blocks only with
+  `DAST_GATE_SEVERITIES=CRITICAL,HIGH,MEDIUM`). Passive header and cookie checks, the CSRF heuristic and the
+  "DAST coverage incomplete" notices never block. `DAST_GATE=off` disables it. Before 2026-12-06 no gate read DAST
+  findings (run #141 stored five HIGH findings and went on to Promote); `backend/test/dast-gate.test.js` pins the
+  current rule, and `ml-engines.test.js` pins that the static-stage gate (`checkCriticalFindings`) does not read them.
 
 | Env | Default | Meaning |
 |---|---|---|
@@ -479,7 +484,7 @@ ZAP stays the default DAST engine.** Details and every number: [`docs/ml-dast-mo
 - `stored_xss` normalizes as a DAST `VULNERABILITY` (HIGH, CWE-79, OWASP A03), like reflected XSS.
 - `csrf_heuristic` normalizes as a LOW `HOTSPOT_REVIEW`, so it is not an unresolved vulnerability in compliance.
 - Passive and heuristic findings are clamped to LOW/INFO whatever severity arrives.
-- The security gate never reads DAST findings; `backend/test/ml-engines.test.js` pins this, including HIGH stored XSS.
+- The DAST gate reads the stored findings of the run: confirmed active findings at HIGH/CRITICAL (stored XSS included) block; passive and heuristic rows never do (`backend/test/dast-gate.test.js`).
 - The DAST results table tags rule, stored, passive and heuristic findings.
 
 | Env | Default | Meaning |

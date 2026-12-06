@@ -1,6 +1,6 @@
 """Stored-XSS pass (v3, rule-based, NOT machine learning).
 
-For each POST/PUT form or JSON-body field, submit a unique harmless marker that carries HTML special
+For each POST form or JSON-body field, submit a unique harmless marker that carries HTML special
 characters, then re-fetch every already-crawled page (GET only) and record where the marker comes
 back. ``dastml.rules.stored_xss_findings`` reports a field only if the marker came back UNESCAPED
 (``<i>{M}</i>`` literally) in a rendered HTML page fetched AFTER the submission.
@@ -17,10 +17,10 @@ State and reset:
 All traffic goes through the scan's GuardedClient, so writes only ever reach allowlisted targets
 (the lab on 127.0.0.1 and our own demo deployment); skip-listed paths are never written to.
 """
-from .guards import BudgetExceeded, GuardError
+from .guards import BudgetExceeded, EndpointBudgetExceeded, GuardError
 from .probe import new_marker, send
 
-WRITE_METHODS = ("POST", "PUT")
+WRITE_METHODS = ("POST",)  # PUT, PATCH and DELETE are never sent (dastml.safety)
 WRITE_LOCATIONS = ("form", "json")
 
 
@@ -55,13 +55,19 @@ def stored_pass(client, points, pages, relogin=None, max_pages=60):
             if relogin:
                 relogin()  # a login form submitted with a marker logs the session out
             for page in pages:
-                resp, _ = client.request("GET", page)
+                try:
+                    resp, _ = client.request("GET", page)
+                except EndpointBudgetExceeded:
+                    rec["capped"] = True  # this page reached its per-endpoint cap: the others are still re-fetched
+                    continue
                 body = resp.text[:500_000]
                 if marker not in body:
                     continue
                 rendered = "html" in resp.headers.get("content-type", "").lower() and not 300 <= resp.status_code < 400
                 rec["hits"].append({"page": page, "status": resp.status_code, "rendered": rendered,
                                     "raw": raw_sign(marker) in body, "escaped": escaped_sign(marker) in body})
+        except EndpointBudgetExceeded:
+            rec["capped"] = True
         except (BudgetExceeded, GuardError) as exc:
             rec["stopped"] = type(exc).__name__
             out.append(rec)

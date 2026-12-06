@@ -1,0 +1,13 @@
+{
+ "app": "cloudsentinel-test-three-tier (TaskBoard)",
+ "scanner": "ml-dast-lr 4.0.0 (this branch), maxRequests=1000, local copy of the app",
+ "coverage": {
+  "pages": 1,
+  "points_found": 1,
+  "points_probed": 1,
+  "points_unprobed": 0,
+  "requests": 82,
+  "stopped": null
+ },
+ "findings": []
+}

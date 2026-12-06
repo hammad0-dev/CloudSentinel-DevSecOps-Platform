@@ -183,3 +183,12 @@ docker run --rm -p 127.0.0.1:8002:8002 -v "$PWD/services-ml/ml-dast/models/relea
 
 Tests: `.venv/bin/python -m pytest tests test_app.py`. They cover the guards, the features, the
 service, and a local fixture app end to end.
+
+## v6: discovery, budget plan and safe scanning
+
+The scan plans its request budget (it holds back what the stored-XSS, CSRF and passive passes need and probes every discovered point, with a
+reduced payload list when the full one does not fit), reads `sitemap.xml`, `robots.txt` and a conventional OpenAPI path for more endpoints,
+reports error-based SQL injection by rule when the model's score stays under its threshold, never follows or submits destructive links and
+forms (delete, remove, clear, logout, signout, reset, drop, ...), never sends DELETE, PUT or PATCH, and says in an INFORMATIONAL
+"DAST coverage incomplete" finding when it could not test everything. No retraining. Details, settings and evidence: `docs/ml-dast-discovery.md`.
+Tests: `tests/test_discovery_v6.py`.

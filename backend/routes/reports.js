@@ -2,6 +2,15 @@ const express = require("express");
 const pool = require("../db");
 const auth = require("../middleware/auth");
 const R = require("../services/executionReport");
+// DAST security gate (services/dastGate.js) applied to this execution's stored rows: completed, and no confirmed active finding at a gate severity.
+function dastGatePassed(scan, findings) {
+  if (scan?.status !== "COMPLETED") return false;
+  try {
+    const gate = require("../services/dastGate"), pol = gate.policy();
+    return !pol.enabled || scan.scan_engine !== "ml" || !gate.evaluateRows(findings, pol).blocked;
+  } catch { return false; }
+}
+
 const router = express.Router();
 const severities = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFORMATIONAL", "UNKNOWN"];
 const normalize = (value) => ({ MAJOR: "HIGH", MINOR: "MEDIUM" }[String(value || "").toUpperCase()] || (severities.includes(String(value || "").toUpperCase()) ? String(value).toUpperCase() : "UNKNOWN"));
@@ -55,7 +64,7 @@ router.get("/projects/:projectId/executions/:executionId", auth, async (req, res
     // Runs before migration 030 have neither: leave them out so their report IDs do not depend on it.
     for (const k of ["file_sources", "needs_fix", "promote_result"]) if (executionOut[k] === null || executionOut[k] === undefined) delete executionOut[k];
     const evidence = { execution:executionOut, source:R.source(exec, revision), timing:{ startedAt:exec.started_at, completedAt:exec.completed_at, durationMs:R.ms(exec.started_at, exec.completed_at) }, stages:R.stages(exec, scans, deploymentRow), engines, gateRules:R.gateRules(), deployment:deploymentRow, scans, findings, inventory:{ dependencyClean:dependencySplit.clean }, kubernetes:{ admission } };
-    return res.json({ report:{ id:R.reportId(exec.id, evidence), generatedAt:new Date().toISOString() }, ...evidence, counts:count([sastFindings,findings.dependency,iacFindings,imageFindings,dastFindings,findings.activeDast]), limitations:{sastDetails:R.sastNote(scans.sast, sastFindings)}, gates:{staticPassed:[scans.sast,scans.dependency,scans.iac].every(s=>s?.status==='COMPLETED') && ['SAST','Dependency','IaC'].every(stage=>String(exec.stages_completed||'').split(',').map(x=>x.trim()).includes(stage)) && ![scans.dependency,scans.iac].some(s=>Number(s?.critical||0)>0) && Number(scans.sast?.total_issues)===sastFindings.length && !sastFindings.some(f=>!['CODE_SMELL','BUG','VULNERABILITY','SECURITY_HOTSPOT'].includes(f.issue_type)||(f.issue_type==='VULNERABILITY'&&['BLOCKER','CRITICAL','HIGH','MAJOR'].includes(String(f.severity).toUpperCase()))||(f.issue_type==='SECURITY_HOTSPOT'&&!['SAFE','FIXED'].includes(f.hotspot_review))),imagePassed:scans.image?scans.image.status==="COMPLETED"&&Number(scans.image.critical||0)===0:null,deploymentSucceeded:deploymentRow?.status==="SUCCESS",dastCompleted:scans.dast?.status==="COMPLETED"} });
+    return res.json({ report:{ id:R.reportId(exec.id, evidence), generatedAt:new Date().toISOString() }, ...evidence, counts:count([sastFindings,findings.dependency,iacFindings,imageFindings,dastFindings,findings.activeDast]), limitations:{sastDetails:R.sastNote(scans.sast, sastFindings)}, gates:{staticPassed:[scans.sast,scans.dependency,scans.iac].every(s=>s?.status==='COMPLETED') && ['SAST','Dependency','IaC'].every(stage=>String(exec.stages_completed||'').split(',').map(x=>x.trim()).includes(stage)) && ![scans.dependency,scans.iac].some(s=>Number(s?.critical||0)>0) && Number(scans.sast?.total_issues)===sastFindings.length && !sastFindings.some(f=>!['CODE_SMELL','BUG','VULNERABILITY','SECURITY_HOTSPOT'].includes(f.issue_type)||(f.issue_type==='VULNERABILITY'&&['BLOCKER','CRITICAL','HIGH','MAJOR'].includes(String(f.severity).toUpperCase()))||(f.issue_type==='SECURITY_HOTSPOT'&&!['SAFE','FIXED'].includes(f.hotspot_review))),imagePassed:scans.image?scans.image.status==="COMPLETED"&&Number(scans.image.critical||0)===0:null,deploymentSucceeded:deploymentRow?.status==="SUCCESS",dastCompleted:scans.dast?.status==="COMPLETED",dastPassed:dastGatePassed(scans.dast,dastFindings)} });
   } catch (error) { console.error("[reports] execution report failed:", error.message); return res.status(500).json({ error:"Failed to generate execution report" }); }
 });
 module.exports = router;

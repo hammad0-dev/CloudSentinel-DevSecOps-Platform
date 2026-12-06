@@ -80,13 +80,16 @@ def test_unauthenticated_scan_is_unchanged(app_url, name):
     assert "auth" not in det.last_scan
 
 
-def test_unauthenticated_scan_has_no_skip_list(app_url):
-    """Without auth the destructive-action list is not applied (pre-v5 behaviour): the guard allows /logout."""
+def test_unauthenticated_scan_has_only_the_narrow_deny_list(app_url):
+    """v6: every scan refuses logout, delete, clear, reset, drop ... URLs and never sends DELETE/PUT/PATCH (dastml.safety). The wider
+    list of the authenticated scan (password change, setup, install, seed ...) is still applied only when logged in."""
     url, port = app_url
     client = GuardedClient(url, policy(port))
-    assert client.check_url("/logout").endswith("/logout")
-    resp, _ = client.request("DELETE", "/account")  # not refused without auth
-    assert resp.status_code in (302, 404, 501)
+    with pytest.raises(GuardError, match="skip list"):
+        client.check_url("/logout")
+    with pytest.raises(GuardError, match="never sent"):
+        client.request("DELETE", "/account")
+    assert client.check_url("/change-password").endswith("/change-password")   # login-only entries of dastml.auth are not applied
 
 
 # --- login, session reuse, re-login -----------------------------------------------------------
