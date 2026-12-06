@@ -142,6 +142,25 @@ async function dependencyGate(projectId, scan, db = pool) {
   return { evidenceFound: true, evidenceConsistent, hasCritical: gate.blocked, gate,
     reason: gate.blocked ? `Dependency security gate: ${gate.reason} vulnerabilit${gate.total === 1 ? "y" : "ies"} (${vulnerabilityGate.describe(gatePolicy)}). Pipeline stopped.` : null };
 }
+// DAST gate of one execution (services/dastGate.js). { blocked, failureReason }. A gate that cannot be evaluated (invalid
+// DAST_GATE settings, missing or inconsistent scan evidence) blocks, like the static gates.
+async function checkDastGate(projectId, executionId, db = pool) {
+  const dastGate = require("./dastGate");
+  try {
+    const gate = await dastGate.check(db, { projectId, executionId });
+    if (!gate.applies) return { blocked: false, gate };
+    if (!gate.evidenceFound || !gate.evidenceConsistent) {
+      return { blocked: true, gate, failureReason: "Missing or inconsistent completed DAST evidence for this execution. Pipeline stopped." };
+    }
+    if (gate.blocked) {
+      return { blocked: true, gate, failureReason: `DAST security gate blocked the run: ${gate.reason}. Pipeline stopped.`.slice(0, 900) };
+    }
+    return { blocked: false, gate };
+  } catch (error) {
+    return { blocked: true, failureReason: `DAST security gate could not be evaluated (${String(error.message || error).slice(0, 200)}). Pipeline stopped.` };
+  }
+}
+
 async function runPipeline(executionId, projectId, userId, options = {}) {
   // No effects before the durable start fence. Started work is never replayed automatically.
   const provenanceMode=require('./pipelineProvenance').enabled();
@@ -227,6 +246,18 @@ async function runPipeline(executionId, projectId, userId, options = {}) {
         "UPDATE pipeline_executions SET stages_completed = $1 WHERE id = $2",
         [stagesCompleted.join(", "), executionId]
       );
+      // DAST security gate (services/dastGate.js): confirmed active findings at HIGH/CRITICAL stop the run before Promote.
+      // Like the static stages, DAST is recorded as completed (the scan ran) and the run is STAGE_FAILED with its reason.
+      if (!deployResult.fixtureOnly) {
+        const dastGate = await checkDastGate(projectId, executionId);
+        if (dastGate.blocked) {
+          await pool.query(
+            "UPDATE pipeline_executions SET status = 'STAGE_FAILED', failure_reason = $1, completed_at = NOW() WHERE id = $2",
+            [dastGate.failureReason, executionId]
+          );
+          return;
+        }
+      }
     } else {
       console.warn(`[orchestrator] Skipping DAST — no valid staging URL for project ${projectId}`);
     }
@@ -313,4 +344,4 @@ async function resumeActive(executionId,projectId,userId){
  return result;
 }
 
-module.exports = { runPipeline: telemetry.instrumentPipeline(runPipeline, pool), resumeActive, checkCriticalFindings, dependencyGate };
+module.exports = { runPipeline: telemetry.instrumentPipeline(runPipeline, pool), resumeActive, checkCriticalFindings, checkDastGate, dependencyGate };

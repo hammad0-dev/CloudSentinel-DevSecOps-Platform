@@ -103,3 +103,10 @@ test("passedStages: runs that passed, are running or failed after the static sta
   assert.deepEqual(passedStages({ status: "ERROR", stages_completed: "SAST, Dependency, IaC" }), ["SAST", "Dependency", "IaC"]);
   assert.deepEqual(passedStages(null), []);
 });
+
+test("passedStages: a run stopped by the DAST gate does not list DAST as passed", () => {
+  assert.deepEqual(passedStages({ status: "STAGE_FAILED", stages_completed: "SAST, Dependency, IaC, Deploy, DAST" }), ["SAST", "Dependency", "IaC"]);
+  assert.deepEqual(passedStages({ status: "COMPLETED", stages_completed: "SAST, Dependency, IaC, Deploy, DAST" }), ["SAST", "Dependency", "IaC", "DAST"]);
+  assert.deepEqual(passedStages({ status: "STAGE_FAILED", stages_completed: "SAST, Dependency, IaC, Deploy, DAST, Promote" }), ["SAST", "Dependency", "IaC", "DAST", "Promote"]);
+});
+

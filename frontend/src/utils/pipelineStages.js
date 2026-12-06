@@ -8,9 +8,9 @@ export function visibleCompletedStages(stagesCompleted) {
   return String(stagesCompleted || "").split(",").map((s) => s.trim()).filter((s) => s && s !== "Deploy");
 }
 
-// The stages a run passed. A static stage (SAST, Dependency, IaC) is recorded as completed when its scan ends, before its
+// The stages a run passed. A gated stage (SAST, Dependency, IaC, DAST) is recorded as completed when its scan ends, before its
 // gate is evaluated: when the gate stops the run (STAGE_FAILED) that stage is the last one listed and did not pass.
-const STATIC = ["SAST", "Dependency", "IaC"];
+const STATIC = ["SAST", "Dependency", "IaC", "DAST"];
 export function passedStages(pipeline) {
   const done = visibleCompletedStages(pipeline?.stages_completed);
   const last = done[done.length - 1];

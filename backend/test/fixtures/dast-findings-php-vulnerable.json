@@ -1,0 +1,174 @@
+{
+ "app": "cloudsentinel-test-dast-vulnerable (PHP)",
+ "scanner": "ml-dast-lr 4.0.0 (this branch), maxRequests=1000, local copy of the app",
+ "coverage": {
+  "pages": 7,
+  "points_found": 7,
+  "points_probed": 7,
+  "points_unprobed": 0,
+  "requests": 778,
+  "stopped": null
+ },
+ "findings": [
+  {
+   "alert": "Cross Site Scripting (Reflected)",
+   "attack_type": "reflected_xss",
+   "severity": "HIGH",
+   "endpoint": "http://staging.invalid/search.php",
+   "method": "GET",
+   "param": "q",
+   "cwe_id": 79,
+   "confidence": 1.0
+  },
+  {
+   "alert": "SQL Injection",
+   "attack_type": "sql_injection",
+   "severity": "HIGH",
+   "endpoint": "http://staging.invalid/user.php",
+   "method": "GET",
+   "param": "id",
+   "cwe_id": 89,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Cross Site Scripting (Reflected)",
+   "attack_type": "reflected_xss",
+   "severity": "HIGH",
+   "endpoint": "http://staging.invalid/user.php",
+   "method": "GET",
+   "param": "id",
+   "cwe_id": 79,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Path Traversal",
+   "attack_type": "path_traversal",
+   "severity": "HIGH",
+   "endpoint": "http://staging.invalid/file.php",
+   "method": "GET",
+   "param": "name",
+   "cwe_id": 22,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Remote OS Command Injection",
+   "attack_type": "os_command_injection",
+   "severity": "HIGH",
+   "endpoint": "http://staging.invalid/lookup.php",
+   "method": "GET",
+   "param": "host",
+   "cwe_id": 78,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Cross Site Scripting (Reflected)",
+   "attack_type": "reflected_xss",
+   "severity": "HIGH",
+   "endpoint": "http://staging.invalid/guestbook.php",
+   "method": "POST",
+   "param": "author",
+   "cwe_id": 79,
+   "confidence": 1.0
+  },
+  {
+   "alert": "External Redirect",
+   "attack_type": "open_redirect",
+   "severity": "MEDIUM",
+   "endpoint": "http://staging.invalid/go.php",
+   "method": "GET",
+   "param": "next",
+   "cwe_id": 601,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Cross Site Scripting (Reflected)",
+   "attack_type": "reflected_xss",
+   "severity": "HIGH",
+   "endpoint": "http://staging.invalid/guestbook.php",
+   "method": "POST",
+   "param": "body",
+   "cwe_id": 79,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Cross Site Scripting (Persistent)",
+   "attack_type": "stored_xss",
+   "severity": "HIGH",
+   "endpoint": "http://staging.invalid/guestbook.php",
+   "method": "POST",
+   "param": "author",
+   "cwe_id": 79,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Cross Site Scripting (Persistent)",
+   "attack_type": "stored_xss",
+   "severity": "HIGH",
+   "endpoint": "http://staging.invalid/guestbook.php",
+   "method": "POST",
+   "param": "body",
+   "cwe_id": 79,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Content Security Policy (CSP) Header Not Set",
+   "attack_type": "passive_missing_csp",
+   "severity": "LOW",
+   "endpoint": "http://staging.invalid",
+   "method": "GET",
+   "param": "",
+   "cwe_id": 693,
+   "confidence": 1.0
+  },
+  {
+   "alert": "X-Content-Type-Options Header Missing",
+   "attack_type": "passive_missing_nosniff",
+   "severity": "INFORMATIONAL",
+   "endpoint": "http://staging.invalid",
+   "method": "GET",
+   "param": "",
+   "cwe_id": 693,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Missing Anti-clickjacking Header",
+   "attack_type": "passive_missing_frame_protection",
+   "severity": "LOW",
+   "endpoint": "http://staging.invalid",
+   "method": "GET",
+   "param": "",
+   "cwe_id": 1021,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Cookie No HttpOnly Flag",
+   "attack_type": "passive_cookie_no_httponly",
+   "severity": "LOW",
+   "endpoint": "http://staging.invalid",
+   "method": "GET",
+   "param": "",
+   "cwe_id": 1004,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Cookie without SameSite Attribute",
+   "attack_type": "passive_cookie_no_samesite",
+   "severity": "LOW",
+   "endpoint": "http://staging.invalid",
+   "method": "GET",
+   "param": "",
+   "cwe_id": 1275,
+   "confidence": 1.0
+  },
+  {
+   "alert": "Absence of Anti-CSRF Tokens (heuristic)",
+   "attack_type": "csrf_heuristic",
+   "severity": "LOW",
+   "endpoint": "http://staging.invalid/guestbook.php",
+   "method": "POST",
+   "param": "",
+   "cwe_id": 352,
+   "confidence": 0.5
+  }
+ ]
+}

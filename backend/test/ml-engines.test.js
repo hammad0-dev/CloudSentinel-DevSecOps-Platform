@@ -482,22 +482,24 @@ test("compliance: a CSRF heuristic (HOTSPOT_REVIEW) is not an unresolved vulnera
   assert.match(src, /!\['HOTSPOT_REVIEW','UNCLASSIFIED_REVIEW'\]\.includes\(f\.classification\)/);
 });
 
-test("security gate: HIGH stored XSS, passive and heuristic DAST rows never block the pipeline", async () => {
+// The static-stage gate (checkCriticalFindings: SAST, Dependency, IaC) never reads DAST rows. DAST has its own gate, checkDastGate
+// (services/dastGate.js, tests in dast-gate.test.js): confirmed active findings at HIGH/CRITICAL block, passive/heuristic/coverage rows never do.
+test("security gate: checkCriticalFindings (the static-stage gate) makes no DAST query for DAST or ACTIVE_DAST", async () => {
   const { checkCriticalFindings } = require("../services/orchestrator");
   const db = require("../db");
   const calls = [];
   const realQuery = db.query;
-  // even if the database held HIGH/CRITICAL DAST rows, the DAST stages are not gated: no query is made
+  // the DAST stages are not gated by this function: no query is made (the DAST gate is checkDastGate)
   db.query = async (...a) => { calls.push(a); return { rows: [{ critical: 5, high: 9 }] }; };
   try {
     for (const stage of ["DAST", "ACTIVE_DAST"]) {
       assert.deepEqual(await checkCriticalFindings(11, 23, stage), { evidenceFound: true, hasCritical: false, evidenceConsistent: true }, stage);
     }
-    assert.equal(calls.length, 0, "the gate never reads DAST findings");
+    assert.equal(calls.length, 0, "checkCriticalFindings never reads DAST findings");
   } finally { db.query = realQuery; }
 });
 
-test("security gate: DAST findings never block the pipeline; only SAST, Dependency and IaC are gated", async () => {
+test("security gate: checkCriticalFindings gates only SAST, Dependency and IaC", async () => {
   const { checkCriticalFindings } = require("../services/orchestrator");
   const gate = await checkCriticalFindings(11, 23, "DAST");
   assert.deepEqual(gate, { evidenceFound: true, hasCritical: false, evidenceConsistent: true });

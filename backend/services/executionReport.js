@@ -39,10 +39,10 @@ function source(execution, revision = null) {
 
 const completedList = execution => String(execution?.stages_completed || '').split(',').map(s => s.trim()).filter(Boolean);
 
-// Static stages are pushed to stages_completed when their scan finishes, BEFORE their gate is evaluated. When the gate
+// Gated stages are pushed to stages_completed when their scan finishes, BEFORE their gate is evaluated. When the gate
 // stops the run (a HIGH or CRITICAL finding, missing or inconsistent evidence) the run is STAGE_FAILED and that stage is
-// the last one completed: it ran, but it did not pass.
-const STATIC_STAGES = ['SAST', 'Dependency', 'IaC'];
+// the last one completed: it ran, but it did not pass. DAST has a gate too (services/dastGate.js).
+const STATIC_STAGES = ['SAST', 'Dependency', 'IaC', 'DAST'];
 const gateStopped = (name, completed, execution) => execution?.status === 'STAGE_FAILED' && STATIC_STAGES.includes(name) && completed[completed.length - 1] === name;
 
 function scanResult(name, scan, completed, execution) {

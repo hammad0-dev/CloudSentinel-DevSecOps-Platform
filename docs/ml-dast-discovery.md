@@ -50,6 +50,20 @@ command-injection rule explains the same error. The model's score and threshold 
 `ML_DAST_SAFE_CRAWL=off` disables only the URL/form deny list (for lab apps whose vulnerable routes have such names); the method block and the
 allowlist stay. The authenticated scan keeps its wider list (`dastml/auth.py`) on top.
 
+## The DAST gate (added with v6)
+
+Run #141 stored five HIGH findings and went on to Promote because **no gate read DAST findings** (a documented design that a test pinned). The gate
+(`backend/services/dastGate.js`, called by the orchestrator right after the DAST stage) now follows the intended rule:
+
+| Finding | Effect |
+|---|---|
+| SQL injection (CWE-89), reflected and stored XSS (CWE-79), command injection (CWE-78), path traversal (CWE-22), open redirect (CWE-601) at HIGH or CRITICAL | **blocks**: the run is STAGE_FAILED with the findings in `failure_reason`, Promote is never reached |
+| passive header and cookie checks, CSRF heuristic, "DAST coverage incomplete", any other type | never blocks, whatever severity it carries |
+
+ml-dast reports an open redirect as MEDIUM, so it blocks only when `DAST_GATE_SEVERITIES` includes MEDIUM. `DAST_GATE=off` disables the gate. The
+gate applies to the ml-dast engine only, reads the stored scan of this execution and fails closed when that scan is missing or its finding count
+does not match. The execution report shows DAST as Blocked and adds a "DAST security" gate.
+
 ## Settings
 
 | Setting | Default | Meaning |
@@ -61,6 +75,8 @@ allowlist stay. The authenticated scan keeps its wider list (`dastml/auth.py`) o
 | request `maxSeconds` / `ML_DAST_MAX_SECONDS` | 300 | wall clock |
 | `ML_DAST_WELL_KNOWN` | on | read sitemap.xml, robots.txt, conventional OpenAPI paths |
 | `ML_DAST_SAFE_CRAWL` | on | URL / form deny list |
+| backend `DAST_GATE` | on | the DAST gate above |
+| backend `DAST_GATE_SEVERITIES` | CRITICAL,HIGH | severities that block |
 
 ## Limits
 

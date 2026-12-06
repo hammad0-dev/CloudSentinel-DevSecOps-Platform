@@ -268,8 +268,9 @@ Reports: `reports/zap_comparison_v4.md`, `zap_comparison_v4_final.md`.
 
 - **Intended:** v2 remains the deployed ml-dast model. v4 is an opt-in comparison candidate for authorized staging
   targets.
-- **Not intended:** replacing ZAP, certifying an app as free of injection, or gating a pipeline on DAST findings. The
-  gate never reads DAST findings.
+- **Not intended:** replacing ZAP, certifying an app as free of injection, or certifying an app clean. The pipeline's DAST gate
+  (`backend/services/dastGate.js`) blocks only on confirmed active findings at HIGH/CRITICAL; passive checks, the CSRF heuristic and
+  coverage notices never block (before 2026-12-06 no gate read DAST findings).
 
 ## Limitations
 
@@ -388,7 +389,7 @@ changed after; the new frozen held-out app is the honest estimate.
 - `stored_xss` → HIGH DAST `VULNERABILITY` (OWASP A03).
 - `csrf_heuristic` → LOW `HOTSPOT_REVIEW`.
 - Passive and heuristic findings are clamped to LOW/INFO.
-- The gate never reads DAST findings (tested).
+- The pipeline's DAST gate blocks only on confirmed active findings at HIGH/CRITICAL, never on passive, heuristic or coverage findings (tested, `backend/test/dast-gate.test.js`).
 - The UI tags rule, stored, passive and heuristic findings.
 
 ### Data (v3)
@@ -515,8 +516,8 @@ Full tables: `reports/zap_comparison_v3.md`.
 
 - **Intended:** an experimental, opt-in second opinion (`DAST_ENGINE=ml`) on authorized staging targets,
   with v2 as the model in use. v3 is for comparison and further work.
-- **Not intended:** replacing ZAP, certifying an app as free of injection, or gating a pipeline on DAST
-  findings. The security gate never reads DAST findings (tested).
+- **Not intended:** replacing ZAP, certifying an app as free of injection, or certifying an app clean. The pipeline's DAST gate
+  blocks only on confirmed active findings at HIGH/CRITICAL (tested, `backend/test/dast-gate.test.js`).
 
 ### Limitations
 
@@ -773,8 +774,8 @@ spider scope.
 
 - **Intended:** an experimental, opt-in second opinion (`DAST_ENGINE=ml`) on authorized staging targets.
   The rule-based checks are a cheap complement.
-- **Not intended:** replacing ZAP, certifying an app as free of injection, or gating a pipeline on DAST
-  findings. The security gate never blocks on DAST.
+- **Not intended:** replacing ZAP, certifying an app as free of injection, or certifying an app clean. The pipeline's DAST gate
+  blocks only on confirmed active findings at HIGH/CRITICAL.
 
 #### Limitations
 
