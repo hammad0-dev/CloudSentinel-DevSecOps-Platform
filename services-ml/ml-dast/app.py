@@ -18,6 +18,13 @@ Optional ``seedPaths`` (extra pages to crawl, e.g. ``/search?q=x``) and ``openap
 OpenAPI/Swagger JSON document) widen the crawl; each must resolve to the target's origin or the scan
 is refused with HTTP 400 before any traffic.
 
+v6 (no retraining): the scan plans its request budget (it holds back what the stored-XSS, CSRF and passive passes need and probes
+every discovered point, with a reduced payload list when the full one does not fit), reads sitemap.xml, robots.txt and a
+conventional OpenAPI path for more endpoints, never follows or submits destructive links and forms (delete, remove, clear, logout,
+signout, reset, drop, ...) and never sends DELETE, PUT or PATCH. ``maxDepth`` (default 3), ``maxSeconds`` (default 300) and
+``maxRequestsPerEndpoint`` (default 400, per phase) bound a scan. When some point could not be tested the response says so in ``coverage``
+and carries an INFORMATIONAL "DAST coverage incomplete" finding. ML_DAST_SAFE_CRAWL=off disables only the URL / form deny list.
+
 Optional ``auth`` (v5) logs in before the crawl and keeps the session (dastml.auth). It carries no
 credentials: ``credentialRef`` names a service-side credential profile (ML_DAST_AUTH_FILE or
 ML_DAST_AUTH_<REF>_USERNAME/_PASSWORD/_ORIGINS) bound to the target's origin, checked before any traffic.
@@ -89,7 +96,12 @@ class AuthSpec(BaseModel):
 class ScanRequest(BaseModel):
     baseUrl: str = Field(min_length=1, max_length=2000)
     maxPages: int = Field(default=50, ge=1, le=500)
-    maxRequests: int = Field(default=500, ge=1, le=5000)
+    maxRequests: int = Field(default=1000, ge=1, le=5000)
+    # v6: crawl depth (default 3), wall-clock limit in seconds (default ML_DAST_MAX_SECONDS or 300) and the most requests one
+    # endpoint may receive (default ML_DAST_MAX_REQUESTS_PER_ENDPOINT or 400). None = the service default.
+    maxDepth: Optional[int] = Field(default=None, ge=0, le=8)
+    maxSeconds: Optional[int] = Field(default=None, ge=10, le=1800)
+    maxRequestsPerEndpoint: Optional[int] = Field(default=None, ge=1, le=5000)
     # Optional crawl seeds for endpoints not linked from HTML. Paths (or same-origin URLs) are
     # resolved against baseUrl; anything that resolves to another origin refuses the scan.
     seedPaths: List[str] = Field(default_factory=list, max_length=50)
@@ -204,9 +216,10 @@ def run_detector(request):
         kwargs["threshold"] = MODEL_INFO["threshold"]
     if "policy" in params:
         kwargs["policy"] = TargetPolicy.from_env()
-    for field, name in (("seedPaths", "seed_paths"), ("openapiUrl", "openapi_url")):
+    for field, name in (("seedPaths", "seed_paths"), ("openapiUrl", "openapi_url"), ("maxDepth", "max_depth"), ("maxSeconds", "max_seconds"),
+                        ("maxRequestsPerEndpoint", "max_requests_per_endpoint")):
         value = getattr(request, field)
-        if not value:
+        if value is None or value == [] or value == "":
             continue
         if name not in params:  # never drop requested coverage silently
             raise HTTPException(status_code=501, detail=f"the loaded model does not support {field}")

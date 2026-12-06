@@ -285,3 +285,11 @@ and limitations: `docs/threat-modeling.md`. Backend tests: `cd backend && npm ru
 | 3 | FE-1, FE-2, FE-4 | The static `frontend` unit that `eksWorkload.unitsFrom` detects (sub-folder Dockerfile serving static files) is kept as a public frontend component; the backend becomes internal; the nginx `proxy_pass` locations are attack-surface entries. No second detection: the threat model uses eksWorkload's units and classification | `backend/services/threatModel/architecture.js`, `backend/services/threatModel/attackSurface.js` | `backend/test/threat-model-three-tier.test.js` |
 | 3 | FE-3, FE-5 | Three rules for a static frontend (TM-T-11 DOM XSS, TM-T-12 open proxy, TM-I-13 directory listing); TM-I-05 and TM-D-01 also cover a web server; TM-T-04 does not (no packages). 46 rules | `backend/services/threatModel/rules.js`, `docs/threat-modeling.md` | `backend/test/threat-model-three-tier.test.js` |
 | 12 | FE-2 | The informational Threat model stage card shows an info icon instead of the empty circle | `frontend/src/components/ui.jsx` (`STAGE_ICON`) | `frontend/test/threat-model.spec.js` |
+
+### ML DAST: discovery, budget plan and safe scanning (`feat/ml-dast-discovery`)
+
+| Module | FE | What | Implementation | Evidence |
+|---|---|---|---|---|
+| 2 | FE-1, FE-2 | Request budget planned instead of run into (held-back share for stored XSS / CSRF / passive passes, breadth-first order, reduced payload list, measured cost per method), well-known seeds (sitemap, robots, OpenAPI), configurable depth, error-based SQL rule, coverage reporting with an INFORMATIONAL "coverage incomplete" finding | `services-ml/ml-dast/dastml/{detector,probe,crawl,rules}.py`, `services-ml/ml-dast/app.py`, `backend/services/ml/mlDastScan.js` | `services-ml/ml-dast/tests/test_discovery_v6.py`, `docs/ml-dast-discovery.md` |
+| 2 | FE-5 | Safe scanning for every scan: destructive URLs, forms, buttons and default values are never requested or submitted; DELETE / PUT / PATCH never sent; per-endpoint and wall-clock caps; only the authorized staging origin | `services-ml/ml-dast/dastml/{safety,guards,stored}.py` | `services-ml/ml-dast/tests/test_discovery_v6.py` |
+

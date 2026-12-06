@@ -80,11 +80,23 @@ def found(resp):
     return {(urlsplit(f["endpoint"]).path, f["param"], f["cwe_id"]) for f in resp.json()["findings"]}
 
 
-def test_without_seeds_a_json_root_app_has_no_injection_points(app_url, monkeypatch):
+def test_without_configured_seeds_and_without_well_known_discovery_a_json_root_app_has_no_injection_points(app_url, monkeypatch):
+    url, port = app_url
+    monkeypatch.setenv("ML_DAST_WELL_KNOWN", "0")
+    r, det = post_scan(monkeypatch, port, {"baseUrl": url})
+    findings = [f for f in r.json()["findings"] if f["attack_type"] != "coverage_incomplete"]
+    assert findings == []
+    assert r.json()["coverage"]["points_found"] == 0, "coverage shows the scan tested nothing"
+    notice = [f for f in r.json()["findings"] if f["attack_type"] == "coverage_incomplete"]   # v6: and the findings say so too
+    assert len(notice) == 1 and "nothing was tested" in notice[0]["response_details"] and notice[0]["severity"] == "INFORMATIONAL"
+
+
+def test_a_conventional_openapi_path_is_read_without_configuration(app_url, monkeypatch):
+    """v6: /openapi.json, /swagger.json and /v3/api-docs are fetched (GET, counted in the budget) when the home page links nothing."""
     url, port = app_url
     r, det = post_scan(monkeypatch, port, {"baseUrl": url})
-    assert found(r) == set()
-    assert r.json()["coverage"]["points_found"] == 0, "coverage shows the scan tested nothing"
+    assert ("/hello", "name", 79) in found(r)
+    assert det.last_scan["well_known"]["points"] >= 1
 
 
 def test_seed_paths_reach_unlinked_endpoints(app_url, monkeypatch):

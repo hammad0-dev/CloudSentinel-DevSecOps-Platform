@@ -29,10 +29,11 @@ def test_stored_xss_needs_an_unescaped_marker_in_a_rendered_page():
     assert stored_xss_findings([escaped, redirect_body, json_echo, rec([])], BASE) == []
 
 
-def test_only_post_put_form_or_json_fields_are_written():
+def test_only_post_form_or_json_fields_are_written():
+    """v6: PUT, PATCH and DELETE are never sent, so a PUT point is not written to."""
     pts = [InjectionPoint("POST", "/a", "x", "form"), InjectionPoint("PUT", "/b", "y", "json"),
            InjectionPoint("GET", "/c", "z", "query"), InjectionPoint("POST", "/d/1", "{seg2}", "path")]
-    assert [p.path for p in write_points(pts)] == ["/a", "/b"]
+    assert [p.path for p in write_points(pts)] == ["/a"]
 
 
 def snap(*cookies):

@@ -111,8 +111,11 @@ def test_scan_pipeline_finds_vulnerable_and_skips_safe_endpoints(fixture_url, mo
 def test_scan_respects_request_budget(fixture_url, monkeypatch):
     url, port = fixture_url
     det = DastDetector(RuleStandIn(), 0.5, FEATURE_NAMES, {"name": "stand-in"})
-    scan_service(monkeypatch, det, url, port, max_requests=60)
-    assert det.last_scan["requests"] <= 60 and det.last_scan["stopped"] and "max_requests" in det.last_scan["stopped"]
+    _, findings = scan_service(monkeypatch, det, url, port, max_requests=60)
+    cov = det.last_scan
+    # v6: the budget is planned, not run into: nothing is sent past it, and what could not be tested is reported
+    assert cov["requests"] <= 60 and (cov["points_unprobed"] > 0 or (cov["stopped"] and "max_requests" in cov["stopped"]))
+    assert [f for f in findings if f["attack_type"] == "coverage_incomplete"]
 
 
 MODEL = Path(__file__).resolve().parents[1] / "models/release/model.joblib"

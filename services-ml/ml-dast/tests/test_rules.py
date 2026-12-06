@@ -58,7 +58,7 @@ def test_open_redirect_reads_only_the_location_header():
 def test_active_findings_are_labelled_rule_based():
     out = active_findings(record(pr("cm-out-1", body="csabc1337")), PAYLOADS, "http://t", "http://t/x")
     assert len(out) == 1 and out[0]["engine"] == "rule" and out[0]["cwe_id"] == 78 and out[0]["response_details"].startswith("[rule-based]")
-    assert {RULES[c]["cwe"] for c in RULES} == {78, 22, 601}
+    assert {RULES[c]["cwe"] for c in RULES} == {78, 22, 601, 89}  # v6 adds the error-based SQL rule
 
 
 def H(**headers):

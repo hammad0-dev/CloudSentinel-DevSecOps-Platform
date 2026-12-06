@@ -4,13 +4,15 @@ All traffic goes through :class:`dastml.guards.GuardedClient`, so the allowlist,
 budgets, rate limit and skip list apply to every request. ``seeds`` add API endpoints that cannot
 be discovered from HTML (single-page apps); each seed is an InjectionPoint description.
 """
+import json
 import re
 from collections import deque
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
-from .guards import BudgetExceeded, GuardError
+from . import safety
+from .guards import BudgetExceeded, EndpointBudgetExceeded, GuardError
 
 NUMERIC_SEGMENT = re.compile(r"^\d{1,9}$")
 
@@ -111,7 +113,8 @@ def crawl(client, start="/", seeds=(), max_depth=3, start_paths=(), forms_out=No
     forms included; the CSRF heuristic needs them) and ``pages_out`` every visited HTML page as a
     path with its query string (the stored-XSS rule re-fetches these)."""
     seen, visited, points = set(), [], {}
-    authed = getattr(client, "auth", None) is not None  # v5: destructive links/forms are skipped only when logged in
+    authed = getattr(client, "auth", None) is not None  # v5: a logged-in scan also uses the wider list of dastml.auth
+    safe = bool(getattr(getattr(client, "policy", None), "safe", False))  # v6: the deny list applies to EVERY scan
     if authed:
         from .auth import destructive_text
     queue = deque([(start, 0)] + [(p, 0) for p in start_paths])
@@ -132,6 +135,8 @@ def crawl(client, start="/", seeds=(), max_depth=3, start_paths=(), forms_out=No
             resp, _ = client.request("GET", norm)
         except BudgetExceeded:
             break
+        except EndpointBudgetExceeded:
+            continue
         except Exception:  # unreachable page: skip it, keep crawling
             continue
         visited.append(urlsplit(norm).path)
@@ -148,12 +153,19 @@ def crawl(client, start="/", seeds=(), max_depth=3, start_paths=(), forms_out=No
             parts = urlsplit(norm)
             pages_out.append(parts.path + ("?" + parts.query if parts.query else ""))
         for form in parser.forms:
+            action = urlsplit(urljoin(norm, form.action or norm))
             if forms_out is not None:
-                action = urlsplit(urljoin(norm, form.action or norm))
                 forms_out.append({"page": urlsplit(norm).path, "action": action.path, "method": form.method,
                                   "fields": [n for n, _ in form.fields]})
+            if form.method not in ("GET", "POST"):
+                continue
+            if safe:
+                reason = safety.unsafe_form(action.path, form.buttons, form.fields)
+                if reason:  # never submitted or probed, not even with its baseline values (the CSRF heuristic only reads it)
+                    client.refused_unsafe.append((f"{form.method} {action.path}", f"form skipped: {reason}"))
+                    continue
             if authed and any(destructive_text(b) for b in form.buttons):
-                continue  # never submitted or probed (the CSRF heuristic only reads it, it sends nothing)
+                continue
             for p in points_from_form(norm, form):
                 try:
                     client.check_url(p.path)
@@ -166,5 +178,61 @@ def crawl(client, start="/", seeds=(), max_depth=3, start_paths=(), forms_out=No
                     continue
                 if authed and destructive_text(parser.link_texts[i]):
                     continue
+                if safe and safety.unsafe_text(parser.link_texts[i]):
+                    client.refused_unsafe.append((f"GET {href[:80]}", f"link skipped: text {parser.link_texts[i].strip()[:40]!r}"))
+                    continue
                 queue.append((urljoin(norm, href), depth + 1))
     return list(points.values()), visited
+
+
+# ---- well-known seeds (v6) ------------------------------------------------------------------------------------------
+# Pages that list endpoints the home page may not link: sitemap.xml and robots.txt (same-origin URLs only), and an OpenAPI /
+# Swagger JSON document at a conventional path. At most WELL_KNOWN_REQUESTS GET requests, all through the guarded client
+# (same origin, budget, skip list); a 404 is the normal answer and costs one request.
+WELL_KNOWN_DOCS = ("/openapi.json", "/swagger.json", "/v3/api-docs")
+WELL_KNOWN_PAGES = ("/sitemap.xml", "/robots.txt")
+WELL_KNOWN_REQUESTS = len(WELL_KNOWN_DOCS) + len(WELL_KNOWN_PAGES)
+_LOC = re.compile(r"<loc>\s*([^<\s]{1,500})\s*</loc>", re.I)
+_ROBOTS = re.compile(r"^\s*(?:allow|sitemap)\s*:\s*(\S{1,500})", re.I | re.M)
+
+
+def well_known_seeds(client, max_urls=30):
+    """(url seeds, injection points) from the conventional documents. Never raises: a missing document is not an error."""
+    urls, points = [], []
+    for path in WELL_KNOWN_PAGES:
+        try:
+            resp, _ = client.request("GET", path)
+        except BudgetExceeded:
+            break
+        except Exception:
+            continue
+        if resp.status_code != 200 or "html" in resp.headers.get("content-type", ""):
+            continue  # a catch-all page that answers every path with HTML is not a sitemap
+        for m in (_LOC.findall(resp.text[:200_000]) if path.endswith(".xml") else _ROBOTS.findall(resp.text[:50_000])):
+            if "*" in m or m == "/":
+                continue
+            try:
+                urls.append(client.check_url(m))
+            except GuardError:
+                continue  # off-origin, skip-listed or destructive: never requested
+    for path in WELL_KNOWN_DOCS:
+        try:
+            resp, _ = client.request("GET", path)
+        except BudgetExceeded:
+            break
+        except Exception:
+            continue
+        if resp.status_code != 200 or "json" not in resp.headers.get("content-type", "") or len(resp.content) > 2_000_000:
+            continue
+        try:
+            spec = json.loads(resp.content)
+        except ValueError:
+            continue
+        if isinstance(spec, dict) and ("openapi" in spec or "swagger" in spec):
+            from .openapi import points_from_spec
+            try:
+                points += points_from_spec(spec)
+            except Exception:
+                pass
+            break
+    return list(dict.fromkeys(urls))[:max_urls], points
