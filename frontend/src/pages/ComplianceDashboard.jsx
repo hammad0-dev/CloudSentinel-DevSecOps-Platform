@@ -86,7 +86,7 @@ export default function ComplianceDashboard() {
           </section>
           <div className="space-y-3">
             <KpiGrid>
-              <Kpi label="Security score" value={data.score?.value == null ? null : `${data.score.value}/100`} tone={data.score?.value == null ? undefined : data.score.value >= 80 ? "ok" : data.score.value >= 60 ? "warn" : "bad"} hint={<ScoreInfo score={data.score} />} />
+              <Kpi label="Security score" value={data.score?.value == null ? null : <><span>{data.score.value}</span><span className="text-xs font-medium text-[var(--text-tertiary)] ml-0.5">/100</span></>} tone={data.score?.value == null ? undefined : data.score.value >= 80 ? "ok" : data.score.value >= 60 ? "warn" : "bad"} hint={<ScoreInfo score={data.score} />} />
               <Kpi label="Controls passed" value={overall.PASS || 0} tone="ok" />
               <Kpi label="Controls failed" value={overall.FAIL || 0} tone={overall.FAIL ? "bad" : undefined} />
               <Kpi label="Without assessment" value={overall.NOT_ASSESSED || 0} />

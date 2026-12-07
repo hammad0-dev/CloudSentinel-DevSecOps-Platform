@@ -39,10 +39,10 @@ export function Card({ title, subtitle, actions, children, className = "", id, a
 export function Kpi({ label, value, hint, tone, to, icon: Icon }) {
   const body = <>
     <div className="flex items-center justify-between gap-2"><p className="kpi-label">{label}</p>{Icon ? <Icon size={15} className="text-[var(--text-tertiary)]" aria-hidden /> : null}</div>
-    <p className={`kpi-value ${tone ? `tone-${tone}` : ""}`}>{value === null || value === undefined ? <span className="text-[var(--text-tertiary)] text-base font-medium">Not reported</span> : value}</p>
+    <p className={`kpi-value whitespace-nowrap leading-tight ${tone ? `tone-${tone}` : ""}`}>{value === null || value === undefined ? <span className="text-[var(--text-tertiary)] text-base font-medium">Not reported</span> : value}</p>
     {hint ? <p className="text-xs text-[var(--text-secondary)] mt-1">{hint}</p> : null}
   </>;
-  return to ? <Link to={to} className="card kpi p-4 block hover:border-[var(--accent-blue)]">{body}</Link> : <div className="card kpi p-4">{body}</div>;
+  return to ? <Link to={to} className="card kpi p-4 block min-w-0 hover:border-[var(--accent-blue)]">{body}</Link> : <div className="card kpi p-4 min-w-0">{body}</div>;
 }
 
 // "How this is calculated" for the one security score (backend/services/governance/securityScore.js).
