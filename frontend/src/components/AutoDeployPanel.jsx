@@ -52,7 +52,7 @@ export function LinkDialog({ link, busy, result, onConfirm, onClose }) {
 }
 
 // onLinkProject(id): called with the project of an emailed link, so the page can load that project behind the dialog.
-export default function AutoDeployPanel({ projectId, onLinkProject }) {
+export default function AutoDeployPanel({ projectId, onLinkProject, onStatus }) {
   const [state, setState] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState(null), [link, setLink] = useState(null), [linkResult, setLinkResult] = useState(null), [now, setNow] = useState(Date.now());
 
@@ -67,8 +67,8 @@ export default function AutoDeployPanel({ projectId, onLinkProject }) {
   }, []);
 
   const load = () => {
-    if (!projectId) { setState(null); return Promise.resolve(); }
-    return api.get(`/auto-deploy/${projectId}/status`).then(r => setState(r.data)).catch(e => setState(e.response?.status === 404 ? { hidden: true } : { failed: errorOf(e, 'Auto deploy status unavailable') }));
+    if (!projectId) { setState(null); onStatus?.(null); return Promise.resolve(); }
+    return api.get(`/auto-deploy/${projectId}/status`).then(r => { setState(r.data); onStatus?.(r.data); }).catch(e => { setState(e.response?.status === 404 ? { hidden: true } : { failed: errorOf(e, 'Auto deploy status unavailable') }); onStatus?.(null); });
   };
   useEffect(() => { setState(null); setError(''); load(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);

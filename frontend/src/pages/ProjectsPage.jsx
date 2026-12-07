@@ -23,8 +23,10 @@ export function validateProject(form) {
   return next;
 }
 
-function RegisterDialog({ onClose, onCreated }) {
+export function RegisterDialog({ onClose, onCreated }) {
   const [form, setForm] = useState(emptyForm), [errors, setErrors] = useState({}), [saving, setSaving] = useState(false), [error, setError] = useState("");
+  // Always opens empty, whatever the browser or a previous open left behind.
+  useEffect(() => { setForm(emptyForm); setErrors({}); setError(""); }, []);
   const submit = async (e) => {
     e.preventDefault();
     const next = validateProject(form); setErrors(next);
@@ -40,12 +42,12 @@ function RegisterDialog({ onClose, onCreated }) {
     {errors[key] ? <span className="text-xs text-[var(--accent-red)] mt-1 block">{errors[key]}</span> : null}</label>;
   return <div className="fixed inset-0 z-50 bg-black/70 overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
     <div className="min-h-full w-full flex items-start justify-center p-4 pt-16">
-      <form role="dialog" aria-modal="true" aria-labelledby="register-title" onSubmit={submit} className="card w-full max-w-xl p-6 space-y-4">
+      <form role="dialog" aria-modal="true" aria-labelledby="register-title" autoComplete="off" noValidate onSubmit={submit} className="card w-full max-w-xl p-6 space-y-4">
         <h2 id="register-title" className="text-lg font-semibold">Register a project</h2>
         <p className="text-sm text-[var(--text-secondary)]">Python and Node.js repositories. Pushes to the repository run the pipeline.</p>
-        {field("projectName", "Project name", { autoFocus: true })}
-        {field("repositoryUrl", "GitHub repository URL", { placeholder: "https://github.com/owner/repository" })}
-        {field("githubToken", "GitHub personal access token (private repositories only)", { type: "password", autoComplete: "off" })}
+        {field("projectName", "Project name", { autoFocus: true, name: "cs-project-name", id: "cs-project-name", autoComplete: "off" })}
+        {field("repositoryUrl", "GitHub repository URL", { placeholder: "https://github.com/owner/repository", type: "url", name: "cs-github-repository-url", id: "cs-github-repository-url", autoComplete: "off", inputMode: "url", spellCheck: false, autoCapitalize: "off" })}
+        {field("githubToken", "GitHub personal access token (private repositories only)", { type: "password", name: "cs-github-pat", id: "cs-github-pat", autoComplete: "new-password", "data-lpignore": "true", "data-1p-ignore": true })}
         <label className="block text-sm"><span className="text-[var(--text-secondary)]">Description (optional)</span><textarea className="input w-full mt-1 min-h-20" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
         {error ? <p role="alert" className="text-sm text-[var(--bad-text)]">{error}</p> : null}
         <div className="flex justify-end gap-2"><button type="button" className="secondary-btn" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="primary-btn min-w-40" disabled={saving}>{saving ? <><Loader2 size={14} className="inline mr-1 animate-spin" aria-hidden />Registering…</> : "Register project"}</button></div>

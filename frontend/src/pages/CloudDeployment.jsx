@@ -44,30 +44,37 @@ export function EksResources({ cluster }) {
   </KpiGrid>;
 }
 
+// The AWS pill: the live EKS deployment when one is open, otherwise the network snapshot.
+export function awsPill({ deployment, network, loading }) {
+  const status = deployment?.status;
+  if (["DEPLOYING", "ACTIVE", "DESTROYING"].includes(status)) return { tone: "ok", text: "AWS: Connected", title: "Live EKS deployment for this project" };
+  if (status === "DESTROY_FAILED") return { tone: "warn", text: "AWS: Connected (destroy failed)", title: "Live EKS deployment for this project" };
+  const text = loading ? "Reading…" : network?.status === "observed" ? "Snapshot available" : network?.status === "not_configured" ? "Not configured" : "Not connected";
+  return { tone: network?.status === "observed" ? "ok" : "muted", text: `AWS: ${text}`, title: "AWS network snapshot" };
+}
+
 export default function CloudDeployment() {
   const { user } = useAuth() || {};
   const selection = useProjectSelection({ userId: user?.id });
   const { projectId } = selection;
-  const [network, setNetwork] = useState(null), [cluster, setCluster] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(""), [advanced, setAdvanced] = useState(false);
+  const [network, setNetwork] = useState(null), [cluster, setCluster] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(""), [advanced, setAdvanced] = useState(false), [deployStatus, setDeployStatus] = useState(null);
   useEffect(() => {
     let active = true;
-    setNetwork(null); setCluster(null); setLoading(false);
+    setNetwork(null); setCluster(null); setDeployStatus(null); setLoading(false);
     if (!projectId) return () => { active = false; };
     setLoading(true); setError("");
     api.get(`/cloud/projects/${projectId}/network`, { timeout: 30000 }).then((r) => { if (active) setNetwork(r.data); }).catch(() => { if (active) setError("AWS inventory unavailable. No live status verified."); }).finally(() => { if (active) setLoading(false); });
     api.get(`/cluster/projects/${projectId}/kubernetes`, { timeout: 30000 }).then((r) => { if (active) setCluster(r.data); }).catch(() => { if (active) setCluster(null); });
     return () => { active = false; };
   }, [projectId]);
-  const aws = loading ? "Reading…" : network?.status === "observed" ? "Snapshot available" : network?.status === "not_configured" ? "Not configured" : "Not connected";
+  const pill = awsPill({ deployment: deployStatus?.deployment, network, loading });
   return <div className="space-y-4">
     <PageHeader title="Cloud" subtitle="EKS deployment, AWS network and infrastructure for the selected project" selector={<ProjectSelector selection={selection} />} />
     <div className="flex flex-wrap gap-2 text-sm">
-      <StatusPill tone={network?.status === "observed" ? "ok" : "muted"}>AWS: {aws}</StatusPill>
-      <StatusPill tone="muted">GCP: Not connected</StatusPill>
-      <StatusPill tone="muted">Azure: Not connected</StatusPill>
+      <span title={pill.title}><StatusPill tone={pill.tone}>{pill.text}</StatusPill></span>
     </div>
     {/* Rendered outside the gate so an emailed link's dialog opens even before the project list has loaded. */}
-    <PanelBoundary label="The EKS deployment panel"><AutoDeployPanel projectId={projectId} onLinkProject={selection.setProjectId} /></PanelBoundary>
+    <PanelBoundary label="The EKS deployment panel"><AutoDeployPanel projectId={projectId} onLinkProject={selection.setProjectId} onStatus={setDeployStatus} /></PanelBoundary>
     <SelectionGate selection={selection}>
       <EksResources cluster={cluster} />
       {/* Admin and evidence detail: collapsed so the deployment and live URL stay on top. */}

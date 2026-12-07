@@ -263,7 +263,7 @@ input:autofill {
 .page-title { font-size: 1.5rem; font-weight: 650; letter-spacing: -.01em; }
 .card-title { font-size: .95rem; font-weight: 600; }
 .kpi-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); }
-.kpi-value { font-size: 1.65rem; font-weight: 700; margin-top: .35rem; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.kpi-value { font-size: clamp(1.1rem, 1.6vw, 1.65rem); font-weight: 700; margin-top: .35rem; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .tone-ok { color: var(--ok); } .tone-warn { color: var(--warn); } .tone-bad { color: var(--bad-text); } .tone-info { color: var(--info); } .tone-run { color: var(--run); } .tone-muted { color: var(--text-tertiary); }
 .tone-critical { color: var(--sev-critical-text); } .tone-high { color: var(--sev-high-text); } .tone-medium { color: var(--sev-medium-text); } .tone-low { color: var(--sev-low-text); }
 .sev { display: inline-flex; align-items: center; gap: .15rem; padding: .1rem .5rem; border-radius: 999px; font-size: .72rem; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
